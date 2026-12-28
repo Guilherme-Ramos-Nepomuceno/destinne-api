@@ -6,9 +6,11 @@ import { IPlanUseCase } from '../../types/usecases/plan.usecase'
 import { IGoalUseCase } from '../../types/usecases/goal.usecase'
 import { ISavingsUseCase } from '../../types/usecases/savings.usecase'
 import { IInboxUseCase } from '../../types/usecases/inbox.usecase'
+import { SuggestionConfidence, SuggestionSource } from '../../types/usecases/categorization.usecase'
 import { todayInSaoPaulo } from '../../utils/plan-period'
 import { effectiveType } from '../../utils/expense-classification'
 import { ReadTool, ToolContext } from '../types'
+import { readableOptions } from './category-match'
 import {
     STATUS_LABEL,
     TYPE_LABEL,
@@ -36,6 +38,16 @@ export interface ReadToolServices {
     savings: Pick<ISavingsUseCase, 'findAll'>
     inbox: Pick<IInboxUseCase, 'getInbox'>
 }
+
+// Por que o app sugere a categoria, para o assistente poder explicar.
+const SUGGESTION_REASON: Record<SuggestionSource, string> = {
+    RULE: 'regra da pessoa',
+    HISTORY: 'a pessoa já classificou igual',
+    MERCHANT: 'costume nessa loja',
+    PLUGGY: 'categoria que veio do banco',
+    DICTIONARY: 'palpite pelo nome da loja',
+}
+const SUGGESTION_CONFIDENCE: Record<SuggestionConfidence, string> = { HIGH: 'alta', MEDIUM: 'média', LOW: 'baixa' }
 
 const MAX_TRANSACTIONS = 50
 const DEFAULT_TRANSACTIONS = 20
@@ -107,7 +119,8 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
             input.categoria ? s.categories.findAll(ctx.accountId) : [],
             input.cartao ? s.cards.findAll(ctx.accountId) : [],
         ])
-        return { range, rows: filterRows(transactions, input, { categories, cards }) }
+        const options = input.categoria ? readableOptions(categories, ctx.accountId, input.categoria) : []
+        return { range, rows: filterRows(transactions, input, { categories: options, cards }) }
     }
 
     const somarLancamentos: ReadTool<QueryInput & { agrupar_por?: Grouping }> = {
@@ -267,11 +280,16 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         name: 'listar_categorias',
         label: 'Lendo suas categorias',
         kind: 'read',
-        description: 'Categorias da conta com id, nome e tipo (receita ou despesa). Use para achar o id antes de filtrar ou classificar.',
-        input: z.object({}),
+        description: 'Nomes e tipos (receita ou despesa) das categorias da conta. As outras ferramentas aceitam o nome; use esta para escolher a categoria certa ou mostrar a lista.',
+        input: z.strictObject({}),
         async run(ctx) {
             const categories = await s.categories.findAll(ctx.accountId)
-            return categories.map((c) => ({ id: c.id, nome: c.name, tipo: TYPE_LABEL[c.type] }))
+            return categories.map((c) => ({
+                id: c.id,
+                nome: c.name,
+                tipo: TYPE_LABEL[c.type],
+                ...(c.excludedFromTotals ? { fora_dos_totais: true } : {}),
+            }))
         },
     }
 
@@ -332,19 +350,24 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         label: 'Abrindo os lançamentos sem categoria',
         kind: 'read',
         description:
-            'Lançamentos que ainda não têm categoria, agrupados por estabelecimento, com a sugestão de categoria do app quando existe. Use antes de propor classificações.',
-        input: z.object({}),
+            'Lançamentos que ainda não têm categoria, agrupados por estabelecimento, com a categoria que o app sugere, o motivo e a confiança. Use antes de propor classificações. Confiança alta pode ser proposta direto; média ou baixa, e grupo sem sugestão, pergunte antes.',
+        input: z.strictObject({}),
         async run(ctx) {
             const [inbox, categories] = await Promise.all([s.inbox.getInbox(ctx.accountId), s.categories.findAll(ctx.accountId)])
             const categoryName = new Map(categories.map((c) => [c.id, c.name]))
             return {
                 total: inbox.total,
+                ...(inbox.groups.length > 40 ? { grupos_nao_mostrados: inbox.groups.length - 40 } : {}),
                 grupos: inbox.groups.slice(0, 40).map((g) => ({
                     estabelecimento: g.label,
                     quantidade: g.count,
                     total: money(g.totalAmount),
                     sugestao: g.suggestion
-                        ? { categoria_id: g.suggestion.categoryId, categoria: categoryName.get(g.suggestion.categoryId) ?? null }
+                        ? {
+                            categoria: categoryName.get(g.suggestion.categoryId) ?? null,
+                            motivo: SUGGESTION_REASON[g.suggestion.source],
+                            confianca: SUGGESTION_CONFIDENCE[g.suggestion.confidence],
+                        }
                         : null,
                     lancamento_ids: g.transactions.map((t) => t.id),
                 })),

@@ -31,6 +31,8 @@ export interface QueryInput extends RangeInput {
 interface Named {
     id: string
     name: string
+    // Desempata nomes iguais na lista de opções.
+    hint?: string
 }
 
 // Nome escrito pelo modelo → item da conta. Igual vale mais que parecido;
@@ -42,7 +44,7 @@ export function resolveNamed(kind: string, value: string, options: Named[]): Nam
     const exact = options.filter((o) => normalizeText(o.name) === needle)
     const found = exact.length > 0 ? exact : options.filter((o) => normalizeText(o.name).includes(needle))
     if (found.length === 1) return found[0]
-    const list = (found.length > 1 ? found : options).slice(0, 60).map((o) => (found.length > 1 ? `${o.name} (id ${o.id})` : o.name))
+    const list = (found.length > 1 ? found : options).slice(0, 60).map((o) => (found.length > 1 ? `${o.name} (${o.hint ? `${o.hint}, ` : ''}id ${o.id})` : o.name))
     throw new AppError(`${found.length > 1 ? `Mais de um resultado para ${kind} "${value}"` : `Não achei ${kind} "${value}"`}. Opções: ${list.join(', ')}.`)
 }
 

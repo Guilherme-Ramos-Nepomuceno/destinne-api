@@ -35,7 +35,7 @@ export class AssistantToolbox {
     ) {
         this.tools = [
             ...buildReadTools({ stats, categories, cards, plans, goals, savings, inbox }),
-            ...buildWriteTools({ transactions, categories, cards, goals, inbox, rules }),
+            ...buildWriteTools({ transactions, categories, cards, goals, inbox, rules, stats }),
         ]
     }
 

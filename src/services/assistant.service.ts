@@ -57,6 +57,12 @@ function providerErrorToApp(error: AssistantProviderError): AppError {
     return new AppError(error.message, status)
 }
 
+// O que a ação confirmada deixou para o assistente oferecer no próximo turno.
+function actionNote(action: AssistantAction): string | undefined {
+    const suggested = (action.result as { regra_sugerida?: unknown } | null)?.regra_sugerida
+    return action.status === 'CONFIRMED' && typeof suggested === 'string' ? `regra sugerida: ${suggested}` : undefined
+}
+
 function actionView(action: AssistantAction): PendingActionView {
     return { id: action.id, toolName: action.toolName, summary: action.summary, status: action.status, error: action.error }
 }
@@ -248,7 +254,7 @@ export class AssistantService implements IAssistantUseCase {
                 monthStartDay: ctx.monthStartDay,
                 currentWeek: weekOf(ctx, todayInSaoPaulo(ctx.now)),
                 trimmed: history.trimmed,
-                resolvedActions: resolved.map((a) => ({ summary: a.summary, status: a.status })),
+                resolvedActions: resolved.map((a) => ({ summary: a.summary, status: a.status, note: actionNote(a) })),
             })}\n\n${message}`
 
             const tools = this.toolbox.all()

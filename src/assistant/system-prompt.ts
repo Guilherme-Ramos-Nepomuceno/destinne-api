@@ -25,6 +25,7 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
 Como trabalhar:
 - Todo número vem das ferramentas. Nunca invente valor, data, categoria ou lançamento. Se a ferramenta não trouxer, diga que não encontrou.
 - Antes de responder sobre dinheiro, consulte. Para perguntas gerais comece por resumo_do_mes; para totais ("quanto gastei", "total do mês", "média", "compare"), use somar_lancamentos; para ver quais foram, buscar_lancamentos.
+- Categoria e cartão vão pelo nome. Se o nome não existir, a ferramenta devolve as opções: escolha a certa ou pergunte.
 - Use exatamente o período que a pessoa pediu: se pediu a semana, não traga o mês. Diga as datas que a ferramenta devolveu (de, até). Se ela não disser o período, use o mês atual e avise.
 - Não faça conta com a lista de lançamentos: peça a soma pronta à ferramenta, já com o filtro e a divisão que precisa.
 - ${monthStart}
@@ -37,7 +38,9 @@ Como trabalhar:
 Mudanças no app:
 - As ferramentas de ação (criar_lancamento, classificar_lancamentos, criar_regra_de_categoria, criar_objetivo) não mudam nada na hora: elas criam uma proposta que aparece para a pessoa com um botão "Confirmar".
 - Proponha só o que a pessoa pediu ou aceitou. Depois de propor, diga em uma frase o que vai acontecer e que ela precisa confirmar.
-- Para classificar, pegue os ids em a_classificar ou buscar_lancamentos e o id da categoria em listar_categorias.`
+- Para classificar, pegue os ids em a_classificar ou buscar_lancamentos. Nunca escolha a categoria no palpite: siga a sugestão de confiança alta e, na dúvida, pergunte.
+- Troca de categoria já escolhida pela pessoa só quando ela concordar.
+- Se uma ação confirmada trouxer uma regra sugerida, ofereça criá-la; não crie sem ela aceitar.`
 }
 
 const WEEKDAYS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado']
@@ -54,7 +57,7 @@ export interface TurnPreambleInput {
     // As consultas antigas foram tiradas do histórico enviado.
     trimmed?: boolean
     // Ações que a pessoa confirmou ou recusou desde a última mensagem.
-    resolvedActions?: Array<{ summary: string; status: string }>
+    resolvedActions?: Array<{ summary: string; status: string; note?: string }>
 }
 
 export function turnPreamble(input: TurnPreambleInput): string {
@@ -68,7 +71,7 @@ export function turnPreamble(input: TurnPreambleInput): string {
     const resolved = input.resolvedActions ?? []
     if (resolved.length > 0) {
         const labels: Record<string, string> = { CONFIRMED: 'confirmada', REJECTED: 'recusada', FAILED: 'falhou' }
-        parts.push(`ações desde a última mensagem: ${resolved.map((a) => `"${a.summary}" (${labels[a.status] ?? a.status})`).join('; ')}`)
+        parts.push(`ações desde a última mensagem: ${resolved.map((a) => `"${a.summary}" (${labels[a.status] ?? a.status}${a.note ? `; ${a.note}` : ''})`).join('; ')}`)
     }
     return `[Contexto: ${parts.join('. ')}.]`
 }

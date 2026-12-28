@@ -219,14 +219,17 @@ describe('AssistantService', () => {
             repo.findConversation.mockResolvedValue(
                 conversationRow({ transcript: [{ id: 'u', role: 'user', text: 'x', at: '2026-11-30T12:00:00.000Z' }, { id: 'a', role: 'assistant', text: 'y', at: '2026-11-30T12:00:05.000Z' }] }),
             )
-            repo.listResolvedSince.mockResolvedValue([{ summary: 'Registrar 45', status: 'CONFIRMED' }] as any)
+            repo.listResolvedSince.mockResolvedValue([
+                { summary: 'Registrar 45', status: 'CONFIRMED' },
+                { summary: 'Classificar 2', status: 'CONFIRMED', result: { classificados: 2, regra_sugerida: 'sempre colocar "IFOOD" em Mercado' } },
+            ] as any)
             runner.runTurn.mockResolvedValue({ messages: [], text: 'ok', stop: 'end' })
 
             const session = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'e agora?' })
             await session.run(() => { })
 
             expect(repo.listResolvedSince).toHaveBeenCalledWith('conv-1', new Date('2026-11-30T12:00:00.000Z'))
-            expect(runner.runTurn.mock.calls[0][0].userText).toContain('ações desde a última mensagem: "Registrar 45" (confirmada)')
+            expect(runner.runTurn.mock.calls[0][0].userText).toContain('ações desde a última mensagem: "Registrar 45" (confirmada); "Classificar 2" (confirmada; regra sugerida: sempre colocar "IFOOD" em Mercado)')
         })
 
         it('erro do provedor vira evento de erro e nada é gravado', async () => {

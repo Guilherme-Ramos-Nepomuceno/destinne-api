@@ -3,6 +3,7 @@ import { buildReadTools, ReadToolServices } from '../tools/read-tools'
 import { buildWriteTools, WriteToolServices } from '../tools/write-tools'
 import { isoDate, monthsEndingAt, normalizeText, RangeInput, resolvePeriod, resolveRange } from '../tools/format'
 import { ReadTool, ToolContext, WriteTool } from '../types'
+import { DEFAULT_GENERIC_TERMS } from '../../utils/generic-terms'
 
 const ctx: ToolContext = {
     accountId: 'acc-1',
@@ -242,7 +243,19 @@ describe('tools de leitura', () => {
             groups: [{ key: 'k', merchantKey: 'ifood', label: 'IFOOD', count: 2, totalAmount: 80, suggestion: { categoryId: 'cat-merc', source: 'RULE', confidence: 'HIGH' }, transactions: [{ id: 't1' }, { id: 't2' }] }],
         })
         const result: any = await tools.get('a_classificar')!.run(ctx, {})
-        expect(result.grupos[0]).toMatchObject({ sugestao: { categoria_id: 'cat-merc', categoria: 'Mercado' }, lancamento_ids: ['t1', 't2'] })
+        expect(result.grupos[0]).toMatchObject({ sugestao: { categoria: 'Mercado', motivo: 'regra da pessoa', confianca: 'alta' }, lancamento_ids: ['t1', 't2'] })
+    })
+
+    it('no casal, o mesmo nome nas contas dos dois é uma categoria só', async () => {
+        const ana = { id: 'da-ana', name: 'Mercado', type: 'EXPENSE', userId: 'ana' }
+        const casal = { id: 'do-casal', name: 'Mercado', type: 'EXPENSE', userId: 'acc-1' }
+        ;(services.categories.findAll as any).mockResolvedValue([ana, casal])
+        ;(services.stats.getTransactionsBetween as any).mockResolvedValue([
+            tx('a', { amount: 10, categoryId: 'da-ana', category: ana }),
+            tx('b', { amount: 5, categoryId: 'do-casal', category: casal }),
+        ])
+        const result: any = await tools.get('somar_lancamentos')!.run(ctx, { categoria: 'Mercado' })
+        expect(result.despesas.total).toBe(15)
     })
 })
 
@@ -260,14 +273,20 @@ describe('tools de escrita', () => {
             cards: { findAll: vi.fn().mockResolvedValue(cards) },
             goals: { create: vi.fn().mockResolvedValue({ id: 'goal-1' }) },
             inbox: { categorize: vi.fn().mockResolvedValue({ updated: 2, ruleSuggestion: null }) },
-            rules: { create: vi.fn().mockResolvedValue({ id: 'rule-1' }) },
+            rules: {
+                create: vi.fn().mockResolvedValue({ id: 'rule-1' }),
+                update: vi.fn().mockResolvedValue({ id: 'rule-0' }),
+                list: vi.fn().mockResolvedValue([]),
+                getGenericTerms: vi.fn().mockResolvedValue({ terms: DEFAULT_GENERIC_TERMS }),
+            },
+            stats: { getTransactionsBetween: vi.fn().mockResolvedValue([]) },
         } as unknown as WriteToolServices
         tools = new Map(buildWriteTools(services).map((t) => [t.name, t]))
     })
 
     it('criar_lancamento monta o resumo e só grava no apply', async () => {
         const tool = tools.get('criar_lancamento')!
-        const { summary, payload } = await tool.prepare(ctx, { descricao: 'Feira', valor: 45, tipo: 'despesa', data: '2026-11-29', categoria_id: 'cat-merc', cartao_id: 'card-nu' })
+        const { summary, payload } = await tool.prepare(ctx, { descricao: 'Feira', valor: 45, tipo: 'despesa', data: '2026-11-29', categoria: 'mercado', cartao: 'Nubank' })
         expect(summary).toContain('Registrar despesa de R$')
         expect(summary).toContain('"Feira" em 29/11/2026, categoria Mercado no Nubank (crédito)')
         expect(services.transactions.create).not.toHaveBeenCalled()
@@ -281,36 +300,100 @@ describe('tools de escrita', () => {
 
     it('criar_lancamento recusa categoria do outro tipo, cartão de fora e data impossível', async () => {
         const tool = tools.get('criar_lancamento')!
-        await expect(tool.prepare(ctx, { descricao: 'x', valor: 1, tipo: 'receita', data: '2026-11-01', categoria_id: 'cat-merc' })).rejects.toThrow(/Mercado é de despesa/)
-        await expect(tool.prepare(ctx, { descricao: 'x', valor: 1, tipo: 'despesa', data: '2026-11-01', cartao_id: 'outro' })).rejects.toThrow(/não encontrado/)
+        await expect(tool.prepare(ctx, { descricao: 'x', valor: 1, tipo: 'receita', data: '2026-11-01', categoria: 'Mercado' })).rejects.toThrow(/Mercado é de despesa/)
+        await expect(tool.prepare(ctx, { descricao: 'x', valor: 1, tipo: 'despesa', data: '2026-11-01', cartao: 'outro' })).rejects.toThrow(/Não achei o cartão.*Nubank/)
         await expect(tool.prepare(ctx, { descricao: 'x', valor: 1, tipo: 'despesa', data: '2026-02-31' })).rejects.toThrow(/Data inválida/)
-        await expect(tool.prepare(ctx, { descricao: 'x', valor: 1, tipo: 'despesa', data: '2026-11-01', cartao_id: 'card-cc', forma_pagamento: 'credito' })).rejects.toThrow(/não tem função crédito/)
+        await expect(tool.prepare(ctx, { descricao: 'x', valor: 1, tipo: 'despesa', data: '2026-11-01', cartao: 'card-cc', forma_pagamento: 'credito' })).rejects.toThrow(/não tem função crédito/)
     })
 
     it('criar_lancamento em conta corrente vira débito', async () => {
-        const { payload } = await tools.get('criar_lancamento')!.prepare(ctx, { descricao: 'Pix', valor: 10, tipo: 'despesa', data: '2026-11-01', cartao_id: 'card-cc' })
+        const { payload } = await tools.get('criar_lancamento')!.prepare(ctx, { descricao: 'Pix', valor: 10, tipo: 'despesa', data: '2026-11-01', cartao: 'itaú' })
         expect(payload.paymentMethod).toBe('DEBIT')
     })
 
-    it('classificar_lancamentos soma, tira repetidos e aplica pela caixa de entrada', async () => {
-        const tool = tools.get('classificar_lancamentos')!
-        const { summary, payload } = await tool.prepare(ctx, { lancamento_ids: ['t1', 't2', 't1'], categoria_id: 'cat-merc' })
-        expect(summary).toMatch(/Classificar 2 lançamentos \(R\$\s50,00\) como Mercado/)
-        await tool.apply(ctx, payload)
-        expect(services.inbox.categorize).toHaveBeenCalledWith('acc-1', ['t1', 't2'], 'cat-merc')
+    describe('classificar_lancamentos', () => {
+        const prepare = (input: any) => tools.get('classificar_lancamentos')!.prepare(ctx, input)
+        const found = (list: any[]) => (services.transactions.findById as any).mockImplementation(async (_acc: string, id: string) => list.find((t) => t.id === id))
+        const lazer = { id: 'cat-lazer', name: 'Lazer', type: 'EXPENSE' }
+
+        it('tira repetidos, mostra o que muda e deixa de fora o que já está certo', async () => {
+            found([
+                tx('t1', { description: 'Padaria', amount: 30, categoryId: null, category: null }),
+                tx('t2', { description: 'Feira', amount: 20, categoryId: 'cat-lazer', category: lazer }),
+                tx('t3', { description: 'Já certo', amount: 99 }),
+            ])
+            const { summary, payload } = await prepare({ lancamento_ids: ['t1', 't2', 't1', 't3'], categoria: 'mercado' })
+            expect(summary).toMatch(/^Classificar 2 lançamentos \(R\$\s50,00\) como Mercado: Padaria, Feira\. Trocam de categoria: Lazer$/)
+            expect(payload).toEqual({ transactionIds: ['t1', 't2'], categoryId: 'cat-merc' })
+        })
+
+        it('recusa o que não pode: parceiro, cancelado, tipos misturados, categoria do outro tipo e nada a mudar', async () => {
+            found([
+                tx('parceiro', { userId: 'parceiro' }),
+                tx('cancelado', { status: 'CANCELLED', description: 'Luz' }),
+                tx('gasto', { categoryId: null }),
+                tx('renda', { type: 'INCOME', description: 'Freela', categoryId: null }),
+                tx('certo'),
+            ])
+            const run = (ids: string[], categoria = 'Mercado') => prepare({ lancamento_ids: ids, categoria })
+            await expect(run(['parceiro'])).rejects.toThrow(/desta conta/)
+            await expect(run(['cancelado'])).rejects.toThrow(/cancelado.*Luz/)
+            await expect(run(['gasto', 'renda'])).rejects.toThrow(/Receitas: Freela/)
+            await expect(run(['gasto'], 'Salário')).rejects.toThrow(/Salário é de receita/)
+            await expect(run(['gasto'], 'Viagem')).rejects.toThrow(/Opções: Mercado\./)
+            await expect(run(['certo'])).rejects.toThrow(/Já está tudo em Mercado/)
+        })
+
+        it('na conta do casal, usa a categoria da própria conta', async () => {
+            ;(services.categories.findAll as any).mockResolvedValue([
+                { id: 'da-ana', name: 'Mercado', type: 'EXPENSE', userId: 'ana' },
+                { id: 'do-casal', name: 'Mercado', type: 'EXPENSE', userId: 'acc-1' },
+            ])
+            found([tx('t1', { categoryId: null })])
+            expect((await prepare({ lancamento_ids: ['t1'], categoria: 'Mercado' })).payload.categoryId).toBe('do-casal')
+        })
+
+        it('aplica pela caixa de entrada e devolve a regra sugerida', async () => {
+            const tool = tools.get('classificar_lancamentos')!
+            // Proposta gravada antes desta versão tem o mesmo formato.
+            expect(await tool.apply(ctx, { transactionIds: ['t1', 't2'], categoryId: 'cat-merc' })).toEqual({ classificados: 2 })
+            expect(services.inbox.categorize).toHaveBeenCalledWith('acc-1', ['t1', 't2'], 'cat-merc')
+            ;(services.inbox.categorize as any).mockResolvedValue({ updated: 1, ruleSuggestion: { merchantKey: 'ifood', categoryId: 'cat-merc', label: 'IFOOD' } })
+            expect(await tool.apply(ctx, { transactionIds: ['t1'], categoryId: 'cat-merc' })).toEqual({ classificados: 1, regra_sugerida: 'sempre colocar "IFOOD" em Mercado' })
+        })
     })
 
-    it('classificar_lancamentos recusa lançamento do casal que não é da conta', async () => {
-        ;(services.transactions.findById as any).mockResolvedValueOnce(tx('t1', { userId: 'parceiro' }))
-        await expect(tools.get('classificar_lancamentos')!.prepare(ctx, { lancamento_ids: ['t1'], categoria_id: 'cat-merc' })).rejects.toThrow(/desta conta/)
-    })
+    describe('criar_regra_de_categoria', () => {
+        const prepare = (input: any) => tools.get('criar_regra_de_categoria')!.prepare(ctx, input)
+        const rule = (over = {}) => ({ id: 'rule-0', merchantKey: 'ifood', categoryId: 'cat-merc', minAmount: null, maxAmount: null, createdAt: '2026-01-01T00:00:00.000Z', hits: 0, ...over })
 
-    it('criar_regra_de_categoria cria regra manual', async () => {
-        const tool = tools.get('criar_regra_de_categoria')!
-        const { summary, payload } = await tool.prepare(ctx, { texto: 'IFOOD', categoria_id: 'cat-merc' })
-        expect(summary).toBe('Criar a regra: sempre colocar "IFOOD" em Mercado')
-        await tool.apply(ctx, payload)
-        expect(services.rules.create).toHaveBeenCalledWith('acc-1', { description: 'IFOOD', categoryId: 'cat-merc', source: 'MANUAL' })
+        it('mostra o que a regra pegaria e cria regra manual', async () => {
+            ;(services.stats.getTransactionsBetween as any).mockResolvedValue([
+                tx('a', { description: 'IFOOD *PIZZA' }),
+                tx('b', { description: 'IFOOD *PIZZA' }),
+                tx('c', { description: 'Farmácia' }),
+                tx('d', { description: 'IFOOD', type: 'INCOME' }),
+            ])
+            const { summary, payload } = await prepare({ texto: 'IFOOD', categoria: 'Mercado' })
+            expect(summary).toBe('Criar a regra: sempre colocar "IFOOD" em Mercado. Vale para os próximos. Nos últimos 3 meses, pegaria 2 lançamentos: IFOOD *PIZZA (2)')
+            await tools.get('criar_regra_de_categoria')!.apply(ctx, payload)
+            expect(services.rules.create).toHaveBeenCalledWith('acc-1', { description: 'IFOOD', categoryId: 'cat-merc', source: 'MANUAL' })
+        })
+
+        it('recusa nome genérico e regra repetida', async () => {
+            ;(services.rules.list as any).mockResolvedValue([rule()])
+            await expect(prepare({ texto: 'pix recebido', categoria: 'Mercado' })).rejects.toThrow(/genérico demais/)
+            await expect(prepare({ texto: 'IFOOD', categoria: 'Mercado' })).rejects.toThrow(/Já existe a regra/)
+        })
+
+        it('mesmo nome com outra categoria troca a regra que existe', async () => {
+            ;(services.rules.list as any).mockResolvedValue([rule({ categoryId: 'cat-sal' })])
+            const { summary, payload } = await prepare({ texto: 'IFOOD', categoria: 'Mercado' })
+            expect(summary).toContain('Trocar a regra de "IFOOD": de Salário para Mercado')
+            await tools.get('criar_regra_de_categoria')!.apply(ctx, payload)
+            expect(services.rules.update).toHaveBeenCalledWith('acc-1', 'rule-0', { categoryId: 'cat-merc', source: 'MANUAL' })
+            expect(services.rules.create).not.toHaveBeenCalled()
+        })
     })
 
     it('criar_objetivo exige prazo no futuro', async () => {

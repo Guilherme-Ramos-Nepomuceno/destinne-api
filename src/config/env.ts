@@ -19,7 +19,7 @@ export const envSchema = z.object({
     // Origens que podem chamar a API pelo navegador, separadas por vírgula.
     CORS_ORIGINS: z
         .string()
-        .default('https://dominio-fawn.vercel.app,http://localhost:3001,http://localhost:3000')
+        .default('https://destinne.vercel.app,https://dominio-fawn.vercel.app,http://localhost:3001,http://localhost:3000')
         .transform((v) => v.split(',').map((origin) => origin.trim()).filter(Boolean)),
     // 32 bytes em base64 (ex: `openssl rand -base64 32`) — usada só pra
     // criptografar clientId/clientSecret da Pluggy em repouso (ver
@@ -64,7 +64,7 @@ export const envSchema = z.object({
     // pra registrar o webhook da Pluggy de cada conexão. Sem ele, não registra
     // webhook nenhum: a sincronização segue só ao abrir o app.
     API_PUBLIC_URL: optionalString.pipe(z.string().url().optional()),
-    // Endereço público do app (ex: https://dominio-fawn.vercel.app). O MCP manda
+    // Endereço público do app (ex: https://destinne.vercel.app). O MCP manda
     // a pessoa para lá aprovar o acesso de um cliente (Claude, ChatGPT...). Sem
     // ele ou sem API_PUBLIC_URL, o servidor MCP fica desligado.
     APP_PUBLIC_URL: optionalString.pipe(z.string().url().optional()),

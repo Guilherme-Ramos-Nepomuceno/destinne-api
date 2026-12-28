@@ -1,6 +1,6 @@
 # Destinne API
 
-API do Destinne: planejamento financeiro pessoal e do casal. A pessoa planeja o mês, acompanha a semana e vê para onde foi o dinheiro. O front fica em [destinne](https://github.com/Guilherme-Ramos-Nepomuceno/destinne), e a versão hospedada, em [dominio-fawn.vercel.app](https://dominio-fawn.vercel.app).
+API do Destinne: planejamento financeiro pessoal e do casal. A pessoa planeja o mês, acompanha a semana e vê para onde foi o dinheiro. O front fica em [destinne](https://github.com/Guilherme-Ramos-Nepomuceno/destinne), e a versão hospedada, em [destinne.vercel.app](https://destinne.vercel.app).
 
 Node 22, Express, Prisma e PostgreSQL. As contas bancárias podem ser ligadas pela [Pluggy](https://pluggy.ai), com a credencial de cada pessoa.
 

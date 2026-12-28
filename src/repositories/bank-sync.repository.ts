@@ -161,6 +161,14 @@ export class BankSyncRepository implements IBankSyncRepository {
         return count > 0
     }
 
+    async findBankInvoicesDueSince(userId: string, since: Date) {
+        const rows = await prisma.invoice.findMany({
+            where: { card: { userId }, pluggyBillId: { not: null }, bankTotal: { not: null }, dueDate: { gte: since } },
+            select: { cardId: true, year: true, month: true, closingDate: true, dueDate: true, bankTotal: true },
+        })
+        return rows.map(({ bankTotal, ...r }) => ({ ...r, total: Number(bankTotal) }))
+    }
+
     async findBankCardRows(cardId: string, since: Date): Promise<BankCardRow[]> {
         const rows = await prisma.transaction.findMany({
             where: { cardId, externalId: { not: null }, type: 'EXPENSE', status: { not: 'CANCELLED' }, invoiceId: { not: null }, date: { gte: since } },

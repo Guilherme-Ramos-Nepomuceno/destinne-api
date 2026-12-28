@@ -59,7 +59,7 @@ describe('PluggyService.sync', () => {
             deletePendingByExternalIds: vi.fn(),
             updatePending: vi.fn(),
         }
-        transactionRepository = { findAll: vi.fn().mockResolvedValue([]), findPendingBillsForMatching: vi.fn().mockResolvedValue([]), findIgnoredExternalIds: vi.fn().mockResolvedValue([]) }
+        transactionRepository = { findPendingWithInvoice: vi.fn().mockResolvedValue([]), findPendingBillsForMatching: vi.fn().mockResolvedValue([]), findIgnoredExternalIds: vi.fn().mockResolvedValue([]) }
         categoryRepository = {
             findAll: vi.fn().mockResolvedValue([]),
             create: vi.fn().mockImplementation(async (data: any) => ({ id: `cat-${data.type}`, ...data })),
@@ -398,6 +398,95 @@ describe('PluggyService.sync', () => {
 
             expect(confirm).toHaveBeenCalledWith('user-1', ['comum', 'com-categoria'])
             expect(result).toMatchObject({ autoConfirmedCount: 2 })
+        })
+
+        // Linhas que passam pelo sync de verdade: o banco manda, o sync responde
+        // sozinho o que não tem dúvida e confirma.
+        describe('perguntas sem dúvida', () => {
+            const day = (d: number) => new Date(2026, 11, d, 12)
+            const bill = (id: string, overrides: any = {}) => ({
+                id, description: 'Carro e seguro', amount: 700, date: day(8), type: 'EXPENSE', cardId: 'card-1', categoryId: null, dismissedPaymentMatchIds: [], ...overrides,
+            })
+            const debit = (id: string, amount: number, d: number, description = 'PIX ENVIADO') => ({ id, date: day(d).toISOString(), description, amount: -amount, type: 'DEBIT' })
+
+            async function run({ txs, card = [], bills = [], invoices = [], rows }: any) {
+                settingRepository.findByUserId.mockResolvedValue({ pluggyDirectSync: true })
+                pluggyRepository.findConnectionByUserId.mockResolvedValue(connection({
+                    items: [{
+                        id: 'item-1', pluggyItemId: 'p', lastSyncedAt: null, syncFromDate: null,
+                        accountMappings: [
+                            { id: 'map-d', pluggyAccountId: 'acc-d', cardId: 'card-1', paymentMethod: 'DEBIT' },
+                            { id: 'map-c', pluggyAccountId: 'acc-c', cardId: 'card-1', paymentMethod: 'CREDIT' },
+                        ],
+                    }],
+                }))
+                fetchAllTransactions.mockImplementation(async (account: string) => (account === 'acc-d' ? txs : card))
+                transactionRepository.findExistingExternalIds = vi.fn().mockResolvedValue([])
+                transactionRepository.findManualTransferDuplicate = vi.fn().mockResolvedValue(null)
+                transactionRepository.findPendingBillsForMatching.mockResolvedValue(bills)
+                pluggyRepository.findExistingPendingExternalIds = vi.fn().mockResolvedValue([])
+                pluggyRepository.upsertPendingTransaction = vi.fn().mockResolvedValue({})
+                pluggyRepository.findPendingByUserId.mockResolvedValue(rows)
+                ;(sut as any).categorizationService = {
+                    suggestMany: vi.fn(async (_u: string, list: any[]) => list.map(() => ({ suggestion: null, suggestedDescription: null }))),
+                    recordRuleHits: vi.fn(),
+                }
+                ;(sut as any).bankSyncService = {
+                    syncAccount: vi.fn(), settlePaidInvoices: vi.fn(), findBankInvoicesDueSince: vi.fn().mockResolvedValue(invoices),
+                }
+                const confirm = vi.spyOn(sut, 'confirmPending').mockResolvedValue({
+                    createdCount: 0, settledCount: 1, linkedCount: 0, skippedCount: 0, createdExternalIds: [], rowErrors: [],
+                })
+                await sut.sync('user-1')
+                return confirm
+            }
+            const billRow = (id = 'pag') => pending(id, { externalId: id, matchedManualTransactionId: 'conta-1' })
+            const invoiceRow = pending('pag', { externalId: 'pag', matchedInvoiceCardId: 'card-1' })
+            const invoice = { cardId: 'card-1', year: 2026, month: 12, closingDate: new Date(2026, 11, 4), dueDate: new Date(2026, 11, 16), total: 900 }
+
+            it('recorrente que apareceu no banco recebe baixa', async () => {
+                const confirm = await run({ txs: [debit('pag', 700, 8)], bills: [bill('conta-1')], rows: [billRow()] })
+                expect(pluggyRepository.updatePending).toHaveBeenCalledWith('pag', { duplicateDecision: 'YES' })
+                expect(confirm).toHaveBeenCalledWith('user-1', ['pag'])
+            })
+
+            it('recorrente que não apareceu no banco continua pendente', async () => {
+                const confirm = await run({ txs: [debit('mercado', 85, 8)], bills: [bill('conta-1')], rows: [] })
+                expect(pluggyRepository.updatePending).not.toHaveBeenCalled()
+                expect(confirm).not.toHaveBeenCalled()
+            })
+
+            it.each([
+                ['valor diferente', { txs: [debit('pag', 690, 8, 'Carro e seguro')], bills: [bill('conta-1')] }],
+                ['duas contas possíveis', { txs: [debit('pag', 700, 8)], bills: [bill('conta-1'), bill('conta-2', { date: day(10) })] }],
+                ['dois pagamentos possíveis', { txs: [debit('pag', 700, 8), debit('pag-2', 700, 9)], bills: [bill('conta-1')] }],
+            ])('%s: continua perguntando', async (_caso, input) => {
+                const confirm = await run({ ...input, rows: [billRow()] })
+                expect(confirm).not.toHaveBeenCalled()
+            })
+
+            it('saída com o valor de uma fatura fechada entra como pagamento, sem compra pendente', async () => {
+                const confirm = await run({ txs: [debit('pag', 900, 5, 'PAG BOLETO')], invoices: [invoice], rows: [invoiceRow] })
+                expect(pluggyRepository.upsertPendingTransaction).toHaveBeenCalledWith(expect.objectContaining({ externalId: 'pag', matchedInvoiceCardId: 'card-1', matchedInvoiceMonth: '2026-12' }))
+                expect(pluggyRepository.updatePending).toHaveBeenCalledWith('pag', { invoicePaymentDecision: 'YES' })
+                expect(confirm).toHaveBeenCalledWith('user-1', ['pag'])
+            })
+
+            it('pagamento de valor parcial entra se o cartão mostra a entrada', async () => {
+                const card = [{ id: 'eco', date: day(5).toISOString(), description: 'PAGAMENTO ON LINE', amount: -400, type: 'CREDIT' }]
+                const confirm = await run({ txs: [debit('pag', 400, 5, 'Pagamento Fatura')], card, invoices: [invoice], rows: [invoiceRow] })
+                expect(confirm).toHaveBeenCalledWith('user-1', ['pag'])
+            })
+
+            it('"fatura" só no texto (conta de luz) continua perguntando', async () => {
+                const confirm = await run({ txs: [debit('pag', 180, 5, 'Pagamento fatura energia')], invoices: [invoice], rows: [invoiceRow] })
+                expect(confirm).not.toHaveBeenCalled()
+            })
+
+            it('respeita o "não" que a pessoa já deu', async () => {
+                await run({ txs: [debit('pag', 700, 8)], bills: [bill('conta-1')], rows: [{ ...billRow(), duplicateDecision: 'NO' }] })
+                expect(pluggyRepository.updatePending).not.toHaveBeenCalled()
+            })
         })
 
         it('uma falha na confirmação automática não derruba a sincronização', async () => {

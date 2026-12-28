@@ -42,6 +42,7 @@ export interface ITransactionRepository {
     // Só descrição e data de várias transações numa consulta (revisão da Pluggy).
     findSummariesByIds(ids: string[]): Promise<Array<{ id: string; description: string; date: Date; status: 'PENDING' | 'PAID' | 'CANCELLED' }>>
     findByParentId(parentId: string): Promise<TransactionWithDetails[]>
+    findPendingWithInvoice(userId: string, cardId?: string): Promise<PendingWithInvoice[]>
     findPendingByUserId(userId: string): Promise<TransactionWithDetails[]>
     findByCardAndMonth(cardId: string, userId: string): Promise<TransactionWithDetails[]>
     update(id: string, data: Prisma.TransactionUncheckedUpdateInput): Promise<TransactionWithDetails>
@@ -130,6 +131,18 @@ export interface ITransactionRepository {
         data: { amount: number; date: Date; cardId: string | null; paymentMethod: 'CREDIT' | 'DEBIT' | null; externalId: string; originalDescription: string | null; categoryId?: string },
     ): Promise<void>
     addDismissedPaymentMatch(pendingId: string, bankTransactionId: string): Promise<void>
+}
+
+// Pendência com o que diz de qual fatura ela é (ver utils/invoice-purchases).
+export interface PendingWithInvoice {
+    id: string
+    amount: number
+    date: Date
+    type: 'INCOME' | 'EXPENSE'
+    cardId: string | null
+    paymentMethod: 'CREDIT' | 'DEBIT' | null
+    card: { hasCredit: boolean; hasDebit: boolean; closingDate: number | null } | null
+    invoice: { year: number; month: number } | null
 }
 
 export interface PendingBillForMatching {

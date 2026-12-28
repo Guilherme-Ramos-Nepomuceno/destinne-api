@@ -1,7 +1,7 @@
 # ADR-027: Fatura aberta como "a pagar" do cartão e pendências reconhecidas pelo pagamento no banco
 
 - **Data**: 2026-11-14
-- **Revisado**: 2026-12-06
+- **Revisado**: 2026-12-28
 - **Status**: Aceito
 - **Decisores**: Guilherme Ramos Nepomuceno
 - **Tags**: cartões, faturas, pendências, open-finance
@@ -27,6 +27,13 @@
 - Na tela de Cartões, cada cartão mostra a sua fatura aberta. O topo mostra "A pagar nos cartões", a soma de todas elas. A barra continua sendo o limite em uso do banco.
 - O link do cartão abre `/invoices?card=…&month=AAAA-MM`. Ao sair da tela de faturas, o mês do app volta ao que estava.
 
+### Baixa das compras da fatura
+
+- Uma compra é da fatura gravada em `invoiceId`; sem ela, da que o dia de fechamento indica. O mês da compra não decide.
+- Só entra o lado crédito. Num cartão combinado, a conta paga no débito está no mesmo cartão, mas não é da fatura.
+- Em cartão ligado ao banco, as compras só viram pagas quando o banco diz que a fatura foi paga (`Invoice.bankPaid`). Confirmar "é o pagamento da fatura" na revisão registra a saída da conta e não muda as compras.
+- Em cartão sem banco, confirmar o pagamento dá baixa nas compras daquela fatura. A regra fica em `utils/invoice-purchases.ts`.
+
 ### Pendência paga pelo banco
 
 - A regra fica em `utils/pending-payment-match.ts`: mesma conta, mesmo valor e data até 5 dias do vencimento. Com valor diferente, só casa se o nome também bater e a diferença for de até 15%. Pendência sem conta exige nome parecido ou valor exato até 2 dias do vencimento. O pareamento é um para um.
@@ -34,7 +41,17 @@
   - "É esse" (`POST /transactions/:id/settle-with-payment`) dá baixa na pendência com valor, data, conta e `externalId` do banco e apaga o lançamento duplicado, numa transação só.
   - "Não é" fica guardado em `Transaction.dismissedPaymentMatchIds`.
 - Na revisão do banco, a linha que casa com uma pendência reaproveita a pergunta de "já registrada" (`matchedManualTransactionId`), agora com `matchedManualTransactionStatus = PENDING`. "Sim" dá baixa na pendência em vez de criar outro gasto. Só vale para movimento de conta, nunca para compra no cartão de crédito.
-- Nada recebe baixa sem confirmação.
+- Sem o pagamento no banco, a conta (inclusive a recorrente) continua pendente até a pessoa dar baixa.
+- Sem a sincronização direta, nada recebe baixa sem confirmação.
+
+### Sincronização direta (`Setting.pluggyDirectSync`)
+
+Ligada, ela responde sozinha as perguntas da revisão que não têm dúvida. O resto continua perguntando. A regra fica em `utils/direct-sync.ts`.
+
+- **Conta pendente**: mesma conta, valor exato, até 5 dias do vencimento, uma única pendência possível e um único lançamento do banco com esse valor.
+- **Pagamento de fatura**: valor igual ao de uma única fatura fechada, ou destino identificado como o próprio cartão, ou texto de pagamento de cartão com a entrada do mesmo valor visível no cartão. Só a palavra "fatura" não basta, porque também aparece em conta de consumo.
+- **Transferência com alguém da família**: entra só o lado da pessoa. A conta reconhecida está ligada ao banco do outro, então o lado dele chega pela sincronização dele.
+- O "não" que a pessoa já deu nunca é trocado.
 
 ## Consequências
 

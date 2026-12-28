@@ -244,6 +244,10 @@ export class PluggyBankSyncService implements IPluggyBankSyncUseCase {
         return this.repository.cardHasBankCredit(cardId)
     }
 
+    async findBankInvoicesDueSince(userId: string, since: Date) {
+        return this.repository.findBankInvoicesDueSince(userId, since)
+    }
+
     // Fatura aberta = a que recebe uma compra feita hoje. Ligado ao banco: só
     // conta o que veio do banco (registrado + fila de revisão do ciclo); o que
     // foi lançado à mão fica de fora e é informado à parte.

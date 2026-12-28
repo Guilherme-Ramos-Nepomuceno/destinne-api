@@ -60,6 +60,7 @@ describe('TransactionService', () => {
             findAllForCoupleCompact: vi.fn(),
             findById: vi.fn(),
             findByParentId: vi.fn(),
+            findPendingWithInvoice: vi.fn(),
             findPendingByUserId: vi.fn(),
             findByCardAndMonth: vi.fn(),
             update: vi.fn(),
@@ -633,19 +634,36 @@ describe('TransactionService', () => {
         })
     })
 
+    // Cartão combinado que fecha dia 4.
+    const combo = { hasCredit: true, hasDebit: true, closingDate: 4 }
+    const purchase = { ...mockTransaction, cardId: 'card-1', paymentMethod: 'CREDIT', card: combo, invoice: { year: 2026, month: 3 } } as any
+
     describe('payFullInvoice', () => {
+        it('não paga a compra da fatura seguinte nem a conta recorrente no débito do mesmo cartão', async () => {
+            mockTransactionRepository.findPendingWithInvoice.mockResolvedValueOnce([
+                { ...purchase, id: 'da-fatura', date: new Date(2026, 2, 2, 12) },
+                { ...purchase, id: 'depois-do-fechamento', date: new Date(2026, 2, 10, 12), invoice: { year: 2026, month: 4 } },
+                { ...purchase, id: 'recorrente-no-debito', date: new Date(2026, 2, 8, 12), paymentMethod: 'DEBIT', invoice: null },
+            ])
+            mockTransactionRepository.updateMany.mockResolvedValueOnce({ count: 1 })
+
+            await sut.payFullInvoice('user-id', 'card-1', '2026-03')
+
+            expect(mockTransactionRepository.updateMany).toHaveBeenCalledWith(['da-fatura'], { status: 'PAID' })
+        })
+
         it('should throw AppError if no pending transactions are found for the invoice', async () => {
-            mockTransactionRepository.findAll.mockResolvedValueOnce([]) // Empty
+            mockTransactionRepository.findPendingWithInvoice.mockResolvedValueOnce([]) // Empty
 
             await expect(sut.payFullInvoice('user-id', 'card-1', '2026-03')).rejects.toThrow(new AppError('Nenhuma transação pendente encontrada para esta fatura', 400))
         })
 
         it('should update all pending transactions of the specific invoice month to PAID', async () => {
-            const tx1 = { ...mockTransaction, id: '1', date: new Date('2026-03-15') }
-            const tx2 = { ...mockTransaction, id: '2', date: new Date('2026-03-20') }
-            const txOutsideMonth = { ...mockTransaction, id: '3', date: new Date('2026-04-05') }
+            const tx1 = { ...purchase, id: '1', date: new Date('2026-03-15') }
+            const tx2 = { ...purchase, id: '2', date: new Date('2026-03-20') }
+            const txOutsideMonth = { ...purchase, id: '3', date: new Date('2026-04-05'), invoice: { year: 2026, month: 4 } }
 
-            mockTransactionRepository.findAll.mockResolvedValueOnce([tx1, tx2, txOutsideMonth])
+            mockTransactionRepository.findPendingWithInvoice.mockResolvedValueOnce([tx1, tx2, txOutsideMonth])
 
             mockTransactionRepository.updateMany.mockResolvedValueOnce({ count: 2 })
 
@@ -663,18 +681,18 @@ describe('TransactionService', () => {
         })
 
         it('should throw AppError if amount exceeds total pending', async () => {
-            const tx1 = { ...mockTransaction, amount: 100, date: new Date('2026-03-15') } as any
-            mockTransactionRepository.findAll.mockResolvedValueOnce([tx1])
+            const tx1 = { ...purchase, amount: 100, date: new Date('2026-03-15') } as any
+            mockTransactionRepository.findPendingWithInvoice.mockResolvedValueOnce([tx1])
 
             await expect(sut.payPartialInvoice('user-id', 'card-1', '2026-03', 150)).rejects.toThrow(new AppError('Valor excede o total pendente da fatura', 400))
         })
 
         it('should partially pay the oldest transactions that fit exactly in the amount', async () => {
-            const tx1 = { ...mockTransaction, id: '1', amount: 50, date: new Date('2026-03-10') } as any
-            const tx2 = { ...mockTransaction, id: '2', amount: 100, date: new Date('2026-03-12') } as any
-            const tx3 = { ...mockTransaction, id: '3', amount: 200, date: new Date('2026-03-15') } as any
+            const tx1 = { ...purchase, id: '1', amount: 50, date: new Date('2026-03-10') } as any
+            const tx2 = { ...purchase, id: '2', amount: 100, date: new Date('2026-03-12') } as any
+            const tx3 = { ...purchase, id: '3', amount: 200, date: new Date('2026-03-15') } as any
 
-            mockTransactionRepository.findAll.mockResolvedValueOnce([tx3, tx1, tx2]) // Unsorted mock
+            mockTransactionRepository.findPendingWithInvoice.mockResolvedValueOnce([tx3, tx1, tx2]) // Unsorted mock
 
             mockTransactionRepository.updateMany.mockResolvedValueOnce({ count: 2 })
 
@@ -686,8 +704,8 @@ describe('TransactionService', () => {
         })
 
         it('should handle when amount is not enough to pay any transaction', async () => {
-            const tx1 = { ...mockTransaction, id: '1', amount: 50, date: new Date('2026-03-10') } as any
-            mockTransactionRepository.findAll.mockResolvedValueOnce([tx1])
+            const tx1 = { ...purchase, id: '1', amount: 50, date: new Date('2026-03-10') } as any
+            mockTransactionRepository.findPendingWithInvoice.mockResolvedValueOnce([tx1])
 
             const result = await sut.payPartialInvoice('user-id', 'card-1', '2026-03', 10)
 

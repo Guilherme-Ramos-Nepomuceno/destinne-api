@@ -13,6 +13,7 @@ function row(id: string, overrides: Partial<DirectSyncRow> = {}): DirectSyncRow 
         matchedManualTransactionId: null,
         duplicateDecision: null,
         matchedTransferCardId: null,
+        matchedTransferMemberId: null,
         ...overrides,
     }
 }
@@ -44,6 +45,11 @@ describe('directSyncConfirmableIds', () => {
             row('entrada', { type: 'INCOME', cardId: 'inter', date: new Date('2026-11-06T09:00:00Z') }),
         ]
         expect(directSyncConfirmableIds(rows)).toEqual(['saida', 'entrada'])
+    })
+
+    it('transferência para a conta de alguém da família entra sem a outra ponta', () => {
+        const rows = [row('familia', { type: 'INCOME', matchedTransferCardId: 'conta-da-ana', matchedTransferMemberId: 'ana' })]
+        expect(directSyncConfirmableIds(rows)).toEqual(['familia'])
     })
 
     it('transferência sem a outra ponta fica na revisão (precisa da ponta espelhada)', () => {

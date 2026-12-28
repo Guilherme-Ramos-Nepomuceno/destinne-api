@@ -1,4 +1,5 @@
 import { Invoice, TransactionStatus, TransactionType } from '@prisma/client'
+import { BankInvoiceForPayment } from '../../utils/bank-invoice-payment'
 import { BankCardRow, BankMatchRow, ManualCardRow } from '../../utils/card-installments'
 
 export interface BankAccountSnapshot {
@@ -74,6 +75,8 @@ export interface IBankSyncRepository {
     // fila de revisão desse cartão desde o início do ciclo.
     sumPendingForOpenCycle(cardId: string, billId: string | null, cycleStart: Date): Promise<number>
     cardHasBankCredit(cardId: string): Promise<boolean>
+    // Faturas que o banco já fechou, com vencimento a partir de `since`.
+    findBankInvoicesDueSince(userId: string, since: Date): Promise<BankInvoiceForPayment[]>
     // Compras do banco no cartão (com a fatura em que caíram) desde `since` —
     // base da previsão de parcelas.
     findBankCardRows(cardId: string, since: Date): Promise<BankCardRow[]>

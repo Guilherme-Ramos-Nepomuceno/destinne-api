@@ -41,7 +41,17 @@
   - "É esse" (`POST /transactions/:id/settle-with-payment`) dá baixa na pendência com valor, data, conta e `externalId` do banco e apaga o lançamento duplicado, numa transação só.
   - "Não é" fica guardado em `Transaction.dismissedPaymentMatchIds`.
 - Na revisão do banco, a linha que casa com uma pendência reaproveita a pergunta de "já registrada" (`matchedManualTransactionId`), agora com `matchedManualTransactionStatus = PENDING`. "Sim" dá baixa na pendência em vez de criar outro gasto. Só vale para movimento de conta, nunca para compra no cartão de crédito.
-- Nada recebe baixa sem confirmação.
+- Sem o pagamento no banco, a conta (inclusive a recorrente) continua pendente até a pessoa dar baixa.
+- Sem a sincronização direta, nada recebe baixa sem confirmação.
+
+### Sincronização direta (`Setting.pluggyDirectSync`)
+
+Ligada, ela responde sozinha as perguntas da revisão que não têm dúvida. O resto continua perguntando. A regra fica em `utils/direct-sync.ts`.
+
+- **Conta pendente**: mesma conta, valor exato, até 5 dias do vencimento, uma única pendência possível e um único lançamento do banco com esse valor.
+- **Pagamento de fatura**: valor igual ao de uma única fatura fechada, ou destino identificado como o próprio cartão, ou texto de pagamento de cartão com a entrada do mesmo valor visível no cartão. Só a palavra "fatura" não basta, porque também aparece em conta de consumo.
+- **Transferência com alguém da família**: entra só o lado da pessoa. A conta reconhecida está ligada ao banco do outro, então o lado dele chega pela sincronização dele.
+- O "não" que a pessoa já deu nunca é trocado.
 
 ## Consequências
 

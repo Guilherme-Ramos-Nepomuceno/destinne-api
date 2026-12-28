@@ -29,14 +29,15 @@ import {
 } from '../types/usecases/pluggy.usecase'
 import { INVOICE_PAYMENT_CATEGORY_NAME } from '../utils/system-categories'
 import { isInvoicePurchase, purchaseInvoiceMonth } from '../utils/invoice-purchases'
-import { directSyncConfirmableIds } from '../utils/direct-sync'
+import { BankInvoiceForPayment, CardPayment, findInvoicePaidBy, invoiceDueAt, isSameCardPayment } from '../utils/bank-invoice-payment'
+import { DirectSyncAnswers, directSyncConfirmableIds } from '../utils/direct-sync'
 import { ISettingRepository } from '../types/protocols/setting-repository.protocol'
 import { IPluggyBankSyncUseCase } from '../types/usecases/pluggy-bank-sync.usecase'
 import { IRefundUseCase } from './refund.service'
 import { looksLikeRefundDescription } from '../utils/refund'
 import { env } from '../config/env'
 import { PLUGGY_WEBHOOK_SECRET_HEADER, generateWebhookSecret, hashWebhookSecret, pluggyWebhookUrl } from '../utils/pluggy-webhook'
-import { findBestPendingForPayment } from '../utils/pending-payment-match'
+import { findBestPendingForPayment, isCertainPayment } from '../utils/pending-payment-match'
 import { ITEM_DELETED_STATUS, itemHealth } from '../utils/pluggy-item-health'
 import { IPluggyInvestmentUseCase } from '../types/usecases/pluggy-investment.usecase'
 import { PluggyItem } from '@prisma/client'
@@ -835,7 +836,7 @@ export class PluggyService implements IPluggyUseCase {
             await this.ensureWebhook(connection, client)
             await this.refreshItemsHealth(connection, client)
             const result = await this.runSync(userId, connection, client)
-            const autoConfirmedCount = await this.confirmDirectSync(userId)
+            const autoConfirmedCount = await this.confirmDirectSync(userId, result.answers)
             await this.syncInvestmentsSafe(userId, connection, client)
             await this.eventService.trackSafe(userId, 'pluggy_sync_completed', { ...props, created: result.created, autoConfirmed: autoConfirmedCount })
             return { created: result.created, skipped: false, skippedCount: result.skipped, autoConfirmedCount }
@@ -868,12 +869,12 @@ export class PluggyService implements IPluggyUseCase {
     // Sincronização direta ligada: confirma o que não depende de uma decisão
     // da pessoa (ver utils/direct-sync.ts). Uma falha aqui não derruba a
     // sincronização — o que não entrou continua na revisão, como sem a opção.
-    private async confirmDirectSync(userId: string): Promise<number> {
+    private async confirmDirectSync(userId: string, answers: DirectSyncAnswers): Promise<number> {
         try {
             const settings = await this.settingRepository.findByUserId(userId)
             if (!settings?.pluggyDirectSync) return 0
 
-            const pending = await this.pluggyRepository.findPendingByUserId(userId)
+            const pending = await this.answerCertainMatches(await this.pluggyRepository.findPendingByUserId(userId), answers)
             const ids = directSyncConfirmableIds(
                 pending
                     .filter((r) => r.include)
@@ -888,6 +889,7 @@ export class PluggyService implements IPluggyUseCase {
                         matchedManualTransactionId: r.matchedManualTransactionId,
                         duplicateDecision: r.duplicateDecision,
                         matchedTransferCardId: r.matchedTransferCardId,
+                        matchedTransferMemberId: r.matchedTransferMemberId,
                     })),
             )
             if (ids.length === 0) return 0
@@ -900,9 +902,29 @@ export class PluggyService implements IPluggyUseCase {
         }
     }
 
-    private async runSync(userId: string, connection: PluggyConnectionWithItems, client: PluggyClient): Promise<{ created: number; skipped: number }> {
+    // Grava o "Sim" das perguntas sem dúvida, menos onde a pessoa já respondeu.
+    private async answerCertainMatches(pending: PluggyPendingWithMapping[], answers: DirectSyncAnswers): Promise<PluggyPendingWithMapping[]> {
+        const result: PluggyPendingWithMapping[] = []
+        for (const row of pending) {
+            const answer =
+                row.include && row.matchedInvoiceCardId && !row.invoicePaymentDecision && answers.invoicePayments.has(row.externalId)
+                    ? { invoicePaymentDecision: 'YES' as const }
+                    : row.include && row.matchedManualTransactionId && !row.duplicateDecision && answers.pendingBills.has(row.externalId)
+                      ? { duplicateDecision: 'YES' as const }
+                      : null
+            if (answer) await this.pluggyRepository.updatePending(row.id, answer)
+            result.push(answer ? { ...row, ...answer } : row)
+        }
+        return result
+    }
+
+    private async runSync(userId: string, connection: PluggyConnectionWithItems, client: PluggyClient): Promise<{ created: number; skipped: number; answers: DirectSyncAnswers }> {
         let created = 0
         let skipped = 0
+        const answers: DirectSyncAnswers = { invoicePayments: new Set(), pendingBills: new Set() }
+        // Pagamentos reconhecidos só pelo texto e entradas vistas no cartão.
+        const describedPayments: Array<CardPayment & { externalId: string }> = []
+        const cardPayments: CardPayment[] = []
 
         // Calculado uma vez por sync (não por transação) — todo o lote é
         // comparado contra a mesma "foto" do que está pendente nos cartões de
@@ -950,6 +972,9 @@ export class PluggyService implements IPluggyUseCase {
                 const transactions: any[] = await client.fetchAllTransactions(mapping.pluggyAccountId, dateFrom ? { dateFrom } : undefined)
                 if (transactions.length === 0) continue
 
+                // Depois do syncBankData: fatura que o banco acabou de fechar já conta.
+                const bankInvoices = await this.findBankInvoicesSafe(userId)
+
                 const existingReal = new Set([
                     ...(await this.transactionRepository.findExistingExternalIds(userId, transactions.map((t) => t.id))),
                     // Descartado pela pessoa: conta como resolvido.
@@ -979,6 +1004,17 @@ export class PluggyService implements IPluggyUseCase {
                     })),
                 )
 
+                const toPayment = (t: any) => ({
+                    id: t.id as string,
+                    description: (t.descriptionRaw ?? t.description) as string,
+                    originalDescription: null,
+                    amount: Math.abs(pluggyAmountInAccountCurrency(t)),
+                    date: new Date(t.date),
+                    type: t.type === 'DEBIT' ? ('EXPENSE' as const) : ('INCOME' as const),
+                    cardId: mapping.cardId,
+                })
+                const batchPayments = transactions.map(toPayment)
+
                 for (const [index, t] of toProcess.entries()) {
                   try {
                     const rawDescription: string = t.descriptionRaw ?? t.description
@@ -1002,6 +1038,7 @@ export class PluggyService implements IPluggyUseCase {
                     // banco (faturas da Pluggy), então esse espelho não serve pra nada.
                     const isCreditAccount = mapping.paymentMethod === 'CREDIT' || (mapping as { accountType?: string | null }).accountType === 'CREDIT' || !!t.creditCardMetadata
                     if (isCreditAccount && type === 'INCOME' && looksLikeCreditCardPaymentEcho(t)) {
+                        cardPayments.push({ cardId: mapping.cardId, amount: Math.abs(amount), date: new Date(t.date) })
                         if (existingPending.has(t.id)) await this.pluggyRepository.deletePendingByExternalIds([t.id])
                         skipped++
                         continue
@@ -1036,7 +1073,15 @@ export class PluggyService implements IPluggyUseCase {
                     // pessoa sempre confirma Sim/Não antes de qualquer baixa acontecer.
                     let matchedInvoiceCardId: string | undefined
                     let matchedInvoiceMonth: string | undefined
-                    if (type === 'EXPENSE') {
+                    // Fatura fechada pelo banco: identificada sem depender de ainda ter
+                    // compra pendente (a que foi paga já não tem nenhuma).
+                    const bankInvoice = type === 'EXPENSE' && !isCreditAccount
+                        ? this.matchBankInvoice(t, Math.abs(amount), mapping, transferMatch, item.accountMappings, bankInvoices)
+                        : undefined
+                    if (bankInvoice) {
+                        matchedInvoiceCardId = bankInvoice.cardId
+                        matchedInvoiceMonth = bankInvoice.month
+                    } else if (type === 'EXPENSE') {
                         const candidates = Array.from(openInvoiceTotals.values()).filter(
                             (entry) => Math.abs(entry.total - Math.abs(amount)) <= INVOICE_MATCH_TOLERANCE,
                         )
@@ -1080,6 +1125,11 @@ export class PluggyService implements IPluggyUseCase {
                         MANUAL_DUPLICATE_TOLERANCE_DAYS,
                     )
                     let matchedManualTransactionId = manualMatch?.id
+                    // Se a pessoa já lançou esse pagamento à mão, continua perguntando.
+                    if (bankInvoice && !manualMatch) {
+                        if (bankInvoice.certain) answers.invoicePayments.add(t.id)
+                        else describedPayments.push({ externalId: t.id, cardId: bankInvoice.cardId, amount: Math.abs(amount), date: new Date(t.date) })
+                    }
 
                     // "Isso é o pagamento de uma conta das pendências?" — só na
                     // conta (débito), quando nada mais explicou a linha (fatura,
@@ -1087,12 +1137,13 @@ export class PluggyService implements IPluggyUseCase {
                     // pendentes: mesma conta + valor + data perto do vencimento.
                     if (!matchedManualTransactionId && !matchedInvoiceCardId && !transferMatch && !isCreditAccount && pendingBills.length > 0) {
                         const bill = findBestPendingForPayment(
-                            { id: t.id, description: rawDescription, originalDescription: null, amount: Math.abs(amount), date: new Date(t.date), type, cardId: mapping.cardId },
+                            toPayment(t),
                             pendingBills.filter((b) => !suggestedPendingBillIds.has(b.id)),
                         )
                         if (bill) {
                             matchedManualTransactionId = bill.id
                             suggestedPendingBillIds.add(bill.id)
+                            if (isCertainPayment(toPayment(t), bill, pendingBills, batchPayments)) answers.pendingBills.add(t.id)
                         }
                     }
 
@@ -1178,12 +1229,52 @@ export class PluggyService implements IPluggyUseCase {
             await this.pluggyRepository.updateItemLastSyncedAt(item.id, new Date())
         }
 
+        for (const payment of describedPayments) {
+            if (cardPayments.some((p) => isSameCardPayment(p, payment))) answers.invoicePayments.add(payment.externalId)
+        }
+
         await this.autoCategorizeUnmatchedTransferPairs(userId)
         await this.suppressInvoicePaymentEchoes(userId)
         await this.settleBankPaidInvoices(userId)
         await this.linkRefundsSafe(userId)
 
-        return { created, skipped }
+        return { created, skipped, answers }
+    }
+
+    private async findBankInvoicesSafe(userId: string): Promise<BankInvoiceForPayment[]> {
+        if (!this.bankSyncService) return []
+        try {
+            return await this.bankSyncService.findBankInvoicesDueSince(userId, new Date(Date.now() - 150 * DAY_MS))
+        } catch (error: any) {
+            console.error('[pluggy.sync] falha buscando faturas do banco:', error?.message ?? error)
+            return []
+        }
+    }
+
+    // Sem dúvida (`certain`): valor igual ao de uma fatura fechada ou destino que
+    // é o próprio cartão. Só pelo texto não basta ("fatura" também é a de luz):
+    // precisa a entrada do mesmo valor aparecer no cartão.
+    private matchBankInvoice(
+        t: any,
+        amount: number,
+        mapping: { cardId: string; paymentMethod: string | null },
+        transferMatch: TransferMatch | undefined,
+        itemMappings: Array<{ cardId: string; paymentMethod: string | null }>,
+        bankInvoices: BankInvoiceForPayment[],
+    ) {
+        const date = new Date(t.date)
+        const exact = findInvoicePaidBy(amount, date, bankInvoices)
+        if (exact) return { ...exact, certain: true }
+        if (transferMatch?.isInvoiceSide) {
+            const due = invoiceDueAt(transferMatch.cardId, date, bankInvoices)
+            return due && { ...due, certain: true }
+        }
+        const sameCardHasCredit = itemMappings.some((m) => m.cardId === mapping.cardId && m.paymentMethod === 'CREDIT')
+        if (mapping.paymentMethod === 'DEBIT' && sameCardHasCredit && looksLikeSelfInvoicePayment(t)) {
+            const due = invoiceDueAt(mapping.cardId, date, bankInvoices)
+            return due && { ...due, certain: false }
+        }
+        return undefined
     }
 
     // Complementa o match por CPF/conta (que falha quando a pessoa tem várias

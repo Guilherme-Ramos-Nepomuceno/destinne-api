@@ -14,6 +14,9 @@ export const periodInput = {
 export function resolvePeriod(ctx: ToolContext, input: { ano?: number; mes?: number }): { year: number; month: number } {
     if (input.ano && input.mes) return { year: input.ano, month: input.mes }
     if (input.mes) {
+        // Em dezembro, "janeiro" é o que vem.
+        const next = nextMonth(ctx.currentPeriod.year, ctx.currentPeriod.month)
+        if (input.mes === next.month) return next
         // Mais de um mês à frente: a pessoa fala do ano passado.
         const thisYear = { year: ctx.currentPeriod.year, month: input.mes }
         return isFuturePeriod(ctx, thisYear) ? { year: thisYear.year - 1, month: input.mes } : thisYear

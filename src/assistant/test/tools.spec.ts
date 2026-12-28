@@ -94,6 +94,9 @@ describe('resolveRange', () => {
         expect(days({ quantidade_de_meses: 3 })).toEqual(['2026-10-01', '2026-12-31'])
         // Em janeiro, "dezembro" é o que passou.
         expect(resolvePeriod({ ...wed, currentPeriod: { year: 2027, month: 1 } }, { mes: 12 })).toEqual({ year: 2026, month: 12 })
+        // Em dezembro, "janeiro" é o que vem.
+        expect(resolvePeriod(wed, { mes: 1 })).toEqual({ year: 2027, month: 1 })
+        expect(resolvePeriod(wed, { mes: 2 })).toEqual({ year: 2026, month: 2 })
     })
 
     it('pedido ambíguo ou impossível dá erro em vez de cair no mês', () => {
@@ -358,6 +361,13 @@ describe('tools de leitura', () => {
             expect(result.fixas_por_mes.a_pagar).toBe(200)
             expect(result.fixas).toEqual([expect.objectContaining({ descricao: 'Luz', frequencia: 'mensal', proxima: '2026-12-05' })])
             expect(result.parcelados).toEqual([expect.objectContaining({ proxima_parcela: '3/4', pendentes: 2, falta: 600 })])
+        })
+
+        it('recorrentes_e_parcelas converte semanal e anual para o mês, como a tela', async () => {
+            const fixed = (id: string, amount: number, recurrence: string) => pending(id, new Date(2026, 11, 5, 12), { amount, recurrence })
+            ;(services.transactions.findAll as any).mockResolvedValue([fixed('faxina', 100, 'WEEKLY'), fixed('seguro', 1200, 'YEARLY')])
+            const result: any = await tools.get('recorrentes_e_parcelas')!.run(ctx, {})
+            expect(result.fixas_por_mes).toEqual({ a_pagar: 533.33, a_receber: 0 })
         })
 
         it('fechamento_do_mes resume contra o plano e recusa mês que não chegou', async () => {

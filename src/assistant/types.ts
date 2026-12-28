@@ -36,6 +36,8 @@ export interface ReadTool<I = any> extends ToolBase<I> {
 // `payload` já conferido. No app, `apply` só roda no "Confirmar".
 export interface WriteTool<I = any, P = any> extends ToolBase<I> {
     kind: 'write'
+    // Muda algo que já existe, em vez de só criar: o MCP avisa o cliente.
+    changesExisting?: boolean
     prepare(ctx: ToolContext, input: I): Promise<{ summary: string; payload: P }>
     apply(ctx: ToolContext, payload: P): Promise<unknown>
 }

@@ -12,6 +12,9 @@ import type { ReadToolServices } from './read-tools'
 const MAX_ITEMS = 50
 const FREQUENCY = { DAILY: 'diária', WEEKLY: 'semanal', MONTHLY: 'mensal', YEARLY: 'anual' } as const
 
+// Mesma conta da tela (lib/recurring.ts no front): semanal ≈ 4,33×, anual ÷ 12.
+const PER_MONTH = { DAILY: 365 / 12, WEEKLY: 52 / 12, MONTHLY: 1, YEARLY: 1 / 12 } as const
+
 const isInstallment = (t: TransactionWithDetails) => !!t.installments && t.installments > 1
 const isRecurring = (t: TransactionWithDetails) => t.recurrence !== 'NONE' && !isInstallment(t)
 const time = (t: TransactionWithDetails) => new Date(t.date).getTime()
@@ -90,7 +93,8 @@ export function buildScreenTools(s: ReadToolServices): ReadTool[] {
             const pending = await pendingOf(ctx)
             const fixed = series(pending.filter(isRecurring)).map(([next]) => next)
             const installments = series(pending.filter(isInstallment))
-            const monthly = fixed.filter((t) => t.recurrence === 'MONTHLY')
+            const perMonth = (type: 'INCOME' | 'EXPENSE') =>
+                money(fixed.filter((t) => t.type === type).reduce((acc, t) => acc + Number(t.amount) * PER_MONTH[t.recurrence as keyof typeof PER_MONTH], 0))
             const base = (t: TransactionWithDetails) => ({
                 descricao: t.description,
                 tipo: TYPE_LABEL[t.type],
@@ -98,7 +102,7 @@ export function buildScreenTools(s: ReadToolServices): ReadTool[] {
                 ...(t.card ? { cartao: t.card.name } : {}),
             })
             return {
-                fixas_por_mes: { a_pagar: total(monthly, 'EXPENSE'), a_receber: total(monthly, 'INCOME'), observacao: 'só as de frequência mensal' },
+                fixas_por_mes: { a_pagar: perMonth('EXPENSE'), a_receber: perMonth('INCOME') },
                 quantidade_de_fixas: fixed.length,
                 fixas: [...fixed].sort((a, b) => Number(b.amount) - Number(a.amount)).slice(0, MAX_ITEMS).map((t) => ({
                     ...base(t),

@@ -41,7 +41,7 @@ export function buildMcpServer(toolbox: AssistantToolbox, ctx: ToolContext, scop
                 annotations: {
                     title: tool.label,
                     readOnlyHint: tool.kind === 'read',
-                    destructiveHint: false,
+                    destructiveHint: tool.kind === 'write' && !!tool.changesExisting,
                     idempotentHint: tool.kind === 'read',
                     openWorldHint: false,
                 },

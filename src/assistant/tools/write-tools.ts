@@ -155,6 +155,7 @@ export function buildWriteTools(s: WriteToolServices): WriteTool[] {
         name: 'classificar_lancamentos',
         label: 'Preparando a classificação',
         kind: 'write',
+        changesExisting: true,
         description:
             'Propõe colocar uma categoria em um ou mais lançamentos, ou trocar a que está errada (ids de a_classificar, conferir_categorias ou buscar_lancamentos). Uma chamada por categoria. A pessoa confirma no app.',
         input: z.strictObject({
@@ -211,6 +212,7 @@ export function buildWriteTools(s: WriteToolServices): WriteTool[] {
         name: 'criar_regra_de_categoria',
         label: 'Preparando uma regra',
         kind: 'write',
+        changesExisting: true,
         description:
             'Propõe a regra "sempre colocar lançamentos desta loja ou pessoa nesta categoria". Se já existe regra para o mesmo nome, propõe trocar a categoria dela. Vale só para os próximos lançamentos: para os que já existem, use também classificar_lancamentos. A pessoa confirma no app.',
         input: z.strictObject({

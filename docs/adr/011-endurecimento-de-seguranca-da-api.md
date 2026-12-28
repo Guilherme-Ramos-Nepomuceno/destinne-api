@@ -8,7 +8,7 @@
 
 ## Contexto e problema
 
-A revisão da `dominio-api` mostrou uma base boa:
+A revisão da `destinne-api` mostrou uma base boa:
 - nenhum segredo versionado;
 - credenciais da Pluggy com AES-256-GCM;
 - senhas com bcrypt;
@@ -63,4 +63,4 @@ O token continua no header `Authorization`.
 
 ## Links
 
-- [ADR-012 (Dominio)](../../../Dominio/docs/adr/012-hospedagem-e-ordem-de-publicacao.md)
+- [ADR-012 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/012-hospedagem-e-ordem-de-publicacao.md)

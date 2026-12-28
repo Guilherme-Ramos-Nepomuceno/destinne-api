@@ -35,6 +35,6 @@ vitest.json
 *.sqlite
 *.sqlite-journal
 
-# PRDs: planejamento local, não sobem (regra no README dos ADRs do Dominio)
+# PRDs: planejamento local, não sobem (regra no README dos ADRs do destinne)
 /docs/prd/
 /docs/*PRD*.md

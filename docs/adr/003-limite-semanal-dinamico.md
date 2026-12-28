@@ -45,4 +45,4 @@ Limite da semana:
 
 ## Links
 
-- [ADR-001 (Dominio)](../../../Dominio/docs/adr/001-de-registro-para-planejamento.md), [ADR-004](004-inicio-do-mes-configuravel.md)
+- [ADR-001 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/001-de-registro-para-planejamento.md), [ADR-004](004-inicio-do-mes-configuravel.md)

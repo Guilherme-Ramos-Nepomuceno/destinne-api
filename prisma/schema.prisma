@@ -101,7 +101,7 @@ model User {
   // apagada pela faxina depois de 24 h. Pluggy, push, convite e troca de dados
   // da conta ficam bloqueados; eventos de uso não são gravados.
   isDemo               Boolean   @default(false)
-  // Pediu para ser avisado da conexão direta com o banco pelo próprio Domínio
+  // Pediu para ser avisado da conexão direta com o banco pelo próprio Destinne
   // (PRD-002, 5.10). Sinal de demanda durável (os eventos somem em 12 meses).
   bankDirectInterestAt DateTime?
 
@@ -1144,7 +1144,7 @@ model AssistantAction {
   @@index([conversationId, status])
 }
 
-// --- MCP (o Domínio dentro do Claude, ChatGPT e outros clientes) ---
+// --- MCP (o Destinne dentro do Claude, ChatGPT e outros clientes) ---
 
 // Cliente OAuth que se registrou sozinho (RFC 7591), ex: o conector do Claude.
 model McpOAuthClient {

@@ -36,4 +36,4 @@ O limite da semana era sempre recalculado com o que restava do mês. Quem estour
 
 ## Links
 
-- [ADR-003](003-limite-semanal-dinamico.md), [ADR-015 (Dominio)](../../../Dominio/docs/adr/015-hierarquia-da-home.md), [ADR-024](024-migrations-somente-aditivas.md)
+- [ADR-003](003-limite-semanal-dinamico.md), [ADR-015 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/015-hierarquia-da-home.md), [ADR-024](024-migrations-somente-aditivas.md)

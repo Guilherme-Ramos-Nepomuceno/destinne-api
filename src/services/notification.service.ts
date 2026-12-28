@@ -31,7 +31,7 @@ const MONTH_PLAN_DAYS = 5
 
 // A chamada da marca (ADR-030 do app) vai no título; o corpo diz o que fazer:
 // revisar o rascunho que já existe ou montar o plano do zero.
-export const BRAND_CALL = 'Domine o mês. Fique no azul.'
+export const BRAND_CALL = 'Dê destino ao mês. Fique no azul.'
 export function monthPlanPayload(hasDraft: boolean) {
     return {
         title: BRAND_CALL,

@@ -1,10 +1,10 @@
 # Segurança
 
-O Domínio guarda dados financeiros de pessoas reais. Se você achou uma falha, obrigado por avisar, e por avisar em particular.
+O Destinne guarda dados financeiros de pessoas reais. Se você achou uma falha, obrigado por avisar, e por avisar em particular.
 
 ## Como relatar
 
-Use o relato privado do GitHub: aba **Security**, botão **Report a vulnerability** ([link direto](https://github.com/Guilherme-Ramos-Nepomuceno/dominio-api/security/advisories/new)). Só o mantenedor vê o relato.
+Use o relato privado do GitHub: aba **Security**, botão **Report a vulnerability** ([link direto](https://github.com/Guilherme-Ramos-Nepomuceno/destinne-api/security/advisories/new)). Só o mantenedor vê o relato.
 
 **Não abra issue pública**, nem PR com a correção antes de combinar: os dois expõem a falha antes de a versão hospedada ser corrigida.
 

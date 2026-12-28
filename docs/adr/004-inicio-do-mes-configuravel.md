@@ -35,4 +35,4 @@ Muita gente recebe no dia 5, ou no quinto dia útil, e não no dia 1. Um plano q
 
 ## Links
 
-- [ADR-001 (Dominio)](../../../Dominio/docs/adr/001-de-registro-para-planejamento.md), [ADR-003](003-limite-semanal-dinamico.md)
+- [ADR-001 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/001-de-registro-para-planejamento.md), [ADR-003](003-limite-semanal-dinamico.md)

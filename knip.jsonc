@@ -1,4 +1,4 @@
-// ADR-035 (no docs/adr do Dominio): arquivo, export, tipo e dependência sem uso.
+// ADR-035 (no docs/adr do destinne): arquivo, export, tipo e dependência sem uso.
 // Roda em dois modos no `npm run check:debt`:
 //   knip                         projeto todo (testes e scripts contam como uso)
 //   knip --production --exports  só o código do app: export que só teste usa é sem uso

@@ -11,7 +11,7 @@ Siga o `CONTRIBUTING.md`. Em resumo:
 
 ## ADRs (`docs/adr/`)
 
-Os ADRs dizem como o projeto é hoje, neste repositório e no do front (`Dominio/docs/adr`): leia os da área antes de mexer. Se a mudança altera uma regra escrita num ADR, corrija o ADR no mesmo PR, conforme as regras de `docs/adr/README.md`. Código e ADR em desacordo é defeito: avise.
+Os ADRs dizem como o projeto é hoje, neste repositório e no do front (`destinne/docs/adr`): leia os da área antes de mexer. Se a mudança altera uma regra escrita num ADR, corrija o ADR no mesmo PR, conforme as regras de `docs/adr/README.md`. Código e ADR em desacordo é defeito: avise.
 
 ## Dado pessoal
 

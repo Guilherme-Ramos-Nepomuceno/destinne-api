@@ -10,7 +10,7 @@
 
 Conectar um banco exigia dois passos manuais: criar as credenciais no dashboard da Pluggy e depois copiar o `itemId` de lá para o app. Depois de conectado, o extrato só chegava quando a pessoa abria o app ([ADR-007](007-sincronizacao-automatica-da-pluggy.md)). Esses foram os dois maiores motivos de abandono.
 
-Tudo precisa caber no plano gratuito de cada pessoa (MeuPluggy, uso pessoal), sem custo para o Dominio.
+Tudo precisa caber no plano gratuito de cada pessoa (MeuPluggy, uso pessoal), sem custo para o Destinne.
 
 ## O que foi verificado na conta gratuita (2026-11-10)
 
@@ -38,8 +38,8 @@ Teste feito com credenciais reais de uma conta gratuita:
 
 ### Quem ainda não conectou
 
-- A tela do banco mostra a conexão direta pelo Domínio como "em breve", com "Me avise quando chegar". O pedido fica em `User.bankDirectInterestAt`, um sinal de demanda que não some com a retenção dos eventos. No demo, a rota é bloqueada.
-- A conexão disponível hoje é a da credencial da própria pessoa na Pluggy, com o passo a passo junto do formulário. Teste: `e2e/bank-direct.spec.ts` (Dominio).
+- A tela do banco mostra a conexão direta pelo Destinne como "em breve", com "Me avise quando chegar". O pedido fica em `User.bankDirectInterestAt`, um sinal de demanda que não some com a retenção dos eventos. No demo, a rota é bloqueada.
+- A conexão disponível hoje é a da credencial da própria pessoa na Pluggy, com o passo a passo junto do formulário. Teste: `e2e/bank-direct.spec.ts` (destinne).
 
 ### Webhook e push
 

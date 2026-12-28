@@ -1,4 +1,4 @@
-// Parte da checagem de débito técnico (ADR-035, no docs/adr do Dominio) que o
+// Parte da checagem de débito técnico (ADR-035, no docs/adr do destinne) que o
 // knip não cobre. Cópia do script do front, com as pastas da API. Roda no
 // `npm run check:debt`, depois do knip.
 //

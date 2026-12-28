@@ -33,4 +33,4 @@ Não estava claro se o gasto do mês somava débito e crédito. O detalhe de des
 
 ## Links
 
-- [ADR-013 (Dominio)](../../../Dominio/docs/adr/013-pagina-corrida-sem-cartoes.md)
+- [ADR-013 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/013-pagina-corrida-sem-cartoes.md)

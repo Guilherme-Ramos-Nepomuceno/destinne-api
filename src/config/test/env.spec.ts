@@ -28,7 +28,7 @@ describe('envSchema', () => {
 
         it('aceita URL e recusa texto que não é URL', () => {
             expect(envSchema.parse({ ...validEnv, API_PUBLIC_URL: 'https://api.dominio.app' }).API_PUBLIC_URL).toBe('https://api.dominio.app')
-            expect(() => envSchema.parse({ ...validEnv, API_PUBLIC_URL: 'dominio-api' })).toThrow()
+            expect(() => envSchema.parse({ ...validEnv, API_PUBLIC_URL: 'destinne-api' })).toThrow()
         })
     })
 

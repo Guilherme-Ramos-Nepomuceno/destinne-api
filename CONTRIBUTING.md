@@ -1,6 +1,6 @@
 # Como contribuir: commits, branches e PRs
 
-Regras do [ADR-037](https://github.com/Guilherme-Ramos-Nepomuceno/Dominio/blob/main/docs/adr/037-fluxo-de-commits-e-prs.md), que fica no repositório do front e vale para os dois. O motivo de cada uma está lá; aqui fica o como, para quem faz o commit, pessoa ou agente.
+Regras do [ADR-037](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/037-fluxo-de-commits-e-prs.md), que fica no repositório do front e vale para os dois. O motivo de cada uma está lá; aqui fica o como, para quem faz o commit, pessoa ou agente.
 
 Mudança grande ou que muda comportamento: abra uma issue antes, para combinar o caminho. Falha de segurança não vai em issue: veja o [SECURITY.md](SECURITY.md).
 
@@ -14,7 +14,7 @@ git config rebase.autoSquash true
 ## Branch
 
 - **Um assunto por branch**, com o nome `tipo/assunto`: `feat/assistente-ia`, `fix/limite-semanal`, `chore/ci-audit`. As fatias de um mesmo PRD contam como um assunto.
-- **Mudança que também mexe no front** usa uma branch de mesmo nome no [Dominio](https://github.com/Guilherme-Ramos-Nepomuceno/Dominio). O E2E do CI do front procura a branch da API com esse nome; se ela não existir, usa a `main` da API.
+- **Mudança que também mexe no front** usa uma branch de mesmo nome no [destinne](https://github.com/Guilherme-Ramos-Nepomuceno/destinne). O E2E do CI do front procura a branch da API com esse nome; se ela não existir, usa a `main` da API.
 - Apareceu outro assunto no meio do caminho (ferramenta, CI, correção alheia)? Ele vai para outra branch, a partir da `main`.
 - **Branch que só fica verde com outra** (a correção de dependência sem a qual o CI não passa, por exemplo): faça `git merge` da branch de suporte na principal e abra **um PR só** para a `main`, dizendo no corpo o que veio junto. Não abra PR com base em outra branch.
 
@@ -57,7 +57,7 @@ O adaptador agora repassa o erro para o next(error).
 ### Teste
 
 - Código novo ou alterado em `src/` vem **com o teste no mesmo commit** (`src/**/test/*.spec.ts`; integração com banco em `*.int.spec.ts`).
-- Se o teste ficou no front (E2E, por exemplo), o corpo diz onde: `Teste: Dominio, e2e/<arquivo>.spec.ts`.
+- Se o teste ficou no front (E2E, por exemplo), o corpo diz onde: `Teste: destinne, e2e/<arquivo>.spec.ts`.
 
 ### Banco e configuração
 
@@ -84,7 +84,7 @@ O CI recusa `fixup!` esquecido. **Depois que o PR foi revisado ou entrou na main
 
 ## Licença das contribuições
 
-O código é distribuído sob a [PolyForm Noncommercial 1.0.0](LICENSE), e o autor também oferece o Domínio como serviço pago. Ao abrir um PR, você declara que a contribuição é sua e concorda que ela seja distribuída sob a mesma licença e usada pelo autor do projeto também na versão hospedada.
+O código é distribuído sob a [PolyForm Noncommercial 1.0.0](LICENSE), e o autor também oferece o Destinne como serviço pago. Ao abrir um PR, você declara que a contribuição é sua e concorda que ela seja distribuída sob a mesma licença e usada pelo autor do projeto também na versão hospedada.
 
 ## Checar à mão
 

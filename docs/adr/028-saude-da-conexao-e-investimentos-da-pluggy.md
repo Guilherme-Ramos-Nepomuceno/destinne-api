@@ -29,7 +29,7 @@ Teste com credenciais reais, 4 itens:
 ## Opções consideradas
 
 - **Conexão quebrada**: esperar a pessoa notar que o extrato parou (como era), ou conferir o item a cada sync e avisar por push (escolhida).
-- **Desconectar**: apagar só no Domínio deixaria a Pluggy da pessoa lendo os dados. O item é apagado primeiro na Pluggy (escolhida, LGPD).
+- **Desconectar**: apagar só no Destinne deixaria a Pluggy da pessoa lendo os dados. O item é apagado primeiro na Pluggy (escolhida, LGPD).
 - **Webhook**: um por evento multiplica registros e migrações. Um só, com o evento `all`, ignora o que não usamos (escolhida).
 - **Empréstimos**: ficaram de fora porque o conector do MeuPluggy não os entrega.
 
@@ -59,7 +59,7 @@ Teste com credenciais reais, 4 itens:
 ### Investimentos e reservas
 
 - Nova tabela `PluggyInvestment`, com upsert por id da Pluggy a cada sync. Uma falha aqui nunca derruba o sync das transações.
-- Como o investimento entra no saldo das reservas (dividido entre reservas, rendimento, resgate e aviso) está no [ADR-033 (Dominio)](../../../Dominio/docs/adr/033-composicao-do-saldo-das-reservas.md). A ligação antiga, de um investimento inteiro numa reserva (`PluggyInvestment.savingsGoalId`), é convertida pelo ajuste automático e não é mais gravada.
+- Como o investimento entra no saldo das reservas (dividido entre reservas, rendimento, resgate e aviso) está no [ADR-033 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/033-composicao-do-saldo-das-reservas.md). A ligação antiga, de um investimento inteiro numa reserva (`PluggyInvestment.savingsGoalId`), é convertida pelo ajuste automático e não é mais gravada.
 
 ### Remover banco
 
@@ -94,4 +94,4 @@ Teste com credenciais reais, 4 itens:
 - [ADR-007](007-sincronizacao-automatica-da-pluggy.md)
 - [ADR-024](024-migrations-somente-aditivas.md)
 - [ADR-025](025-conexao-pluggy-pelo-widget-e-webhook.md)
-- [ADR-033 (Dominio)](../../../Dominio/docs/adr/033-composicao-do-saldo-das-reservas.md)
+- [ADR-033 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/033-composicao-do-saldo-das-reservas.md)

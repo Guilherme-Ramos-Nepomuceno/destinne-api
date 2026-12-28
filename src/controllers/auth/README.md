@@ -1,9 +1,9 @@
 # Módulo de Autenticação 🔐
 
-Este módulo é responsável por todo o fluxo de identidade e segurança do usuário no sistema Dominio.
+Este módulo é responsável por todo o fluxo de identidade e segurança do usuário no sistema Destinne.
 
 ### Contexto
-O Dominio SaaS exige que todas as operações financeiras sejam vinculadas a uma conta segura. Utilizamos JWT (JSON Web Tokens) para persistência de sessão e Bcrypt para hashing de senhas.
+O Destinne exige que todas as operações financeiras sejam vinculadas a uma conta segura. Utilizamos JWT (JSON Web Tokens) para persistência de sessão e Bcrypt para hashing de senhas.
 
 ### Especificações Técnicas
 - **Controller Principal**: `RegisterController`, `LoginController`

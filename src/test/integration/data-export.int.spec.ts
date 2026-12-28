@@ -54,7 +54,7 @@ describe('exportação dos dados (banco real)', () => {
         const doc = await service.export(user.id, new Date('2026-11-29T12:00:00Z')) as any
         const json = JSON.stringify(doc)
 
-        expect(doc.formato).toBe('dominio-export')
+        expect(doc.formato).toBe('destinne-export')
         expect(doc.geradoEm).toBe('2026-11-29T12:00:00.000Z')
         expect(doc.conta.email).toBe(user.email)
         expect(doc.lancamentos).toHaveLength(4)

@@ -5,7 +5,7 @@ import { AppError } from '../errors/AppError'
 import { IDataExportRepository } from '../types/protocols/data-export-repository.protocol'
 import { DataExportDocument, IDataExportUseCase } from '../types/usecases/data-export.usecase'
 
-export const DATA_EXPORT_FORMAT = 'dominio-export'
+export const DATA_EXPORT_FORMAT = 'destinne-export'
 export const DATA_EXPORT_VERSION = 1
 
 // Decimal do Prisma vira número e data vira texto ISO: o arquivo sai pronto
@@ -37,7 +37,7 @@ export class DataExportService implements IDataExportUseCase {
             geradoEm: now,
             sobre: isCouple
                 ? 'Dados da conta do casal. Os dados pessoais de cada um ficam na exportação da própria conta.'
-                : 'Todos os dados da sua conta no Domínio. A conta do casal, se houver, tem exportação própria. Senha e credenciais da Pluggy nunca entram neste arquivo.',
+                : 'Todos os dados da sua conta no Destinne. A conta do casal, se houver, tem exportação própria. Senha e credenciais da Pluggy nunca entram neste arquivo.',
             conta: {
                 id: data.user.id,
                 nome: data.user.name,

@@ -40,4 +40,4 @@ Na conta do casal, os gastos marcados como "do casal" apareciam somados, mas nã
 
 ## Links
 
-- [ADR-022 (Dominio)](../../../Dominio/docs/adr/022-logica-pura-testavel-e-mvvm.md), [ADR-024](024-migrations-somente-aditivas.md)
+- [ADR-022 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/022-logica-pura-testavel-e-mvvm.md), [ADR-024](024-migrations-somente-aditivas.md)

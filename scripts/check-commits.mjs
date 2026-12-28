@@ -1,4 +1,4 @@
-// Checagem dos commits (ADR-037, no docs/adr do Dominio). Cópia do script do
+// Checagem dos commits (ADR-037, no docs/adr do destinne). Cópia do script do
 // front, com a regra 6 trocada para src/ e *.spec.ts. Dois modos:
 //
 //   node scripts/check-commits.mjs [base]          commits de base..HEAD (padrão origin/main).

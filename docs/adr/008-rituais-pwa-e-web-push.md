@@ -41,4 +41,4 @@ As features de planejamento só viram hábito se tiverem hora marcada. O app só
 
 ## Links
 
-- [ADR-003](003-limite-semanal-dinamico.md), [ADR-025](025-conexao-pluggy-pelo-widget-e-webhook.md), [ADR-026](026-job-de-notificacoes-na-api-e-api-acordada.md), [ADR-028](028-saude-da-conexao-e-investimentos-da-pluggy.md), [ADR-010 (Dominio)](../../../Dominio/docs/adr/010-vitorias-e-sequencia-no-azul.md)
+- [ADR-003](003-limite-semanal-dinamico.md), [ADR-025](025-conexao-pluggy-pelo-widget-e-webhook.md), [ADR-026](026-job-de-notificacoes-na-api-e-api-acordada.md), [ADR-028](028-saude-da-conexao-e-investimentos-da-pluggy.md), [ADR-010 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/010-vitorias-e-sequencia-no-azul.md)

@@ -1,12 +1,12 @@
-# Domínio API
+# Destinne API
 
-API do Domínio: planejamento financeiro pessoal e do casal. A pessoa planeja o mês, acompanha a semana e vê para onde foi o dinheiro. O front fica em [Dominio](https://github.com/Guilherme-Ramos-Nepomuceno/Dominio), e a versão hospedada, em [dominio-fawn.vercel.app](https://dominio-fawn.vercel.app).
+API do Destinne: planejamento financeiro pessoal e do casal. A pessoa planeja o mês, acompanha a semana e vê para onde foi o dinheiro. O front fica em [destinne](https://github.com/Guilherme-Ramos-Nepomuceno/destinne), e a versão hospedada, em [dominio-fawn.vercel.app](https://dominio-fawn.vercel.app).
 
 Node 22, Express, Prisma e PostgreSQL. As contas bancárias podem ser ligadas pela [Pluggy](https://pluggy.ai), com a credencial de cada pessoa.
 
 ## Uso e licença
 
-O código é aberto para uso pessoal e não comercial, sob a [PolyForm Noncommercial 1.0.0](LICENSE): dá para estudar, modificar e hospedar para você e sua família, desde que o aviso de autoria seja mantido. Quem não quer cuidar de servidor, banco e chaves usa a versão hospedada. Uso comercial, incluindo oferecer o Domínio como serviço a terceiros, depende de autorização do autor.
+O código é aberto para uso pessoal e não comercial, sob a [PolyForm Noncommercial 1.0.0](LICENSE): dá para estudar, modificar e hospedar para você e sua família, desde que o aviso de autoria seja mantido. Quem não quer cuidar de servidor, banco e chaves usa a versão hospedada. Uso comercial, incluindo oferecer o Destinne como serviço a terceiros, depende de autorização do autor.
 
 ## Rodar localmente
 
@@ -31,7 +31,7 @@ npx prisma migrate deploy        # cria as tabelas
 npm run dev                      # http://localhost:3333
 ```
 
-Para usar com o front, rode o [Dominio](https://github.com/Guilherme-Ramos-Nepomuceno/Dominio) na porta 3001, que já está no `CORS_ORIGINS` padrão.
+Para usar com o front, rode o [destinne](https://github.com/Guilherme-Ramos-Nepomuceno/destinne) na porta 3001, que já está no `CORS_ORIGINS` padrão.
 
 ## Variáveis de ambiente
 
@@ -64,7 +64,7 @@ O `.env.example` traz todas, comentadas. A API valida as variáveis ao subir (`s
 | `npm run build` | Compila para `dist/` |
 | `npm test` | Testes de unidade (Vitest) |
 | `npm run lint` | ESLint |
-| `npm run check:debt` | knip (arquivo, export e dependência sem uso), lint e TODO ([ADR-035](https://github.com/Guilherme-Ramos-Nepomuceno/Dominio/blob/main/docs/adr/035-checagem-de-debito-tecnico-no-ci.md)) |
+| `npm run check:debt` | knip (arquivo, export e dependência sem uso), lint e TODO ([ADR-035](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/035-checagem-de-debito-tecnico-no-ci.md)) |
 | `npm run test:db:up` | Sobe o banco de teste (porta 5434) |
 | `npm run test:db:migrate` | Aplica as migrations no banco de teste |
 | `npm run test:int` | Testes de integração contra o banco de teste |
@@ -98,7 +98,7 @@ graph TD
 | `src/assistant`, `src/mcp` | Assistente com IA e servidor MCP |
 | `src/jobs` | Job de notificações |
 
-As decisões de arquitetura e de produto ficam em [docs/adr](docs/adr/README.md), e as do front, no [docs/adr do Dominio](https://github.com/Guilherme-Ramos-Nepomuceno/Dominio/tree/main/docs/adr).
+As decisões de arquitetura e de produto ficam em [docs/adr](docs/adr/README.md), e as do front, no [docs/adr do destinne](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/tree/main/docs/adr).
 
 ## Operação
 
@@ -116,7 +116,7 @@ npm run backfill:default-categories
 
 ### Publicação
 
-A API roda no Render, a partir do `Dockerfile`, e quem publica é o job **Publica** do CI ([ADR-012](https://github.com/Guilherme-Ramos-Nepomuceno/Dominio/blob/main/docs/adr/012-hospedagem-e-ordem-de-publicacao.md)). A cada merge na `main`, com os três checks verdes, ele:
+A API roda no Render, a partir do `Dockerfile`, e quem publica é o job **Publica** do CI ([ADR-012](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/012-hospedagem-e-ordem-de-publicacao.md)). A cada merge na `main`, com os três checks verdes, ele:
 
 1. aplica as migrations no banco de produção com `prisma migrate deploy`;
 2. chama o deploy hook do Render, que publica a `main`.

@@ -18,13 +18,13 @@ O app já tem dados reais em produção e o front é publicado separado da API. 
 
 ## Decisão
 
-- Mudança em coluna existente só pode afrouxar, sem reescrever dados: `Transaction.categoryId` ([ADR-005](005-categoria-opcional-e-caixa-a-classificar.md)) e `SavingsGoal.cardId` ([ADR-032 (Dominio)](../../../Dominio/docs/adr/032-reserva-por-grupo-sem-cartao.md)) passaram a aceitar nulo.
+- Mudança em coluna existente só pode afrouxar, sem reescrever dados: `Transaction.categoryId` ([ADR-005](005-categoria-opcional-e-caixa-a-classificar.md)) e `SavingsGoal.cardId` ([ADR-032 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/032-reserva-por-grupo-sem-cartao.md)) passaram a aceitar nulo.
 - Toda migration só **adiciona**: tabela nova, coluna anulável ou coluna com padrão constante, que no Postgres 11+ não reescreve a tabela. Nenhuma altera ou apaga dados existentes.
 - Preferências viram colunas no dono natural:
   - `Setting.weekCarryOver` e `Setting.dismissedRuleKeys`
   - `Family.coupleSplitMode`
 - Enumerações simples usam `TEXT` com padrão, validado na API, para evitar `ALTER TYPE`.
-- As migrations vão para produção pelo CI, ao entrar na `main`, antes de o Render publicar a API. Uma migration que falha barra a publicação, e a versão no ar segue funcionando. Ordem de publicação e mecanismo: [ADR-012 (Dominio)](../../../Dominio/docs/adr/012-hospedagem-e-ordem-de-publicacao.md).
+- As migrations vão para produção pelo CI, ao entrar na `main`, antes de o Render publicar a API. Uma migration que falha barra a publicação, e a versão no ar segue funcionando. Ordem de publicação e mecanismo: [ADR-012 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/012-hospedagem-e-ordem-de-publicacao.md).
 
 ### Consequências positivas
 

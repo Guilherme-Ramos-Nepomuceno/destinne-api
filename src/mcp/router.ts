@@ -11,7 +11,7 @@ import { McpAccessService, McpAuthExtra } from '../services/mcp-access.service'
 import { buildMcpServer } from './mcp-server'
 import { SUPPORTED_SCOPES } from './tokens'
 
-// Servidor MCP remoto do Domínio (transporte Streamable HTTP, sem sessão) e o
+// Servidor MCP remoto do Destinne (transporte Streamable HTTP, sem sessão) e o
 // servidor OAuth que os clientes usam para pedir acesso (registro dinâmico,
 // PKCE, tokens; tudo do SDK do MCP, com o McpAccessService por baixo).
 //
@@ -43,7 +43,7 @@ export function createMcpRouter(): Router {
             issuerUrl: new URL(env.API_PUBLIC_URL!),
             resourceServerUrl: serverUrl,
             scopesSupported: SUPPORTED_SCOPES,
-            resourceName: 'Domínio',
+            resourceName: 'Destinne',
             serviceDocumentationUrl: new URL('/privacidade', env.APP_PUBLIC_URL),
         }),
     )

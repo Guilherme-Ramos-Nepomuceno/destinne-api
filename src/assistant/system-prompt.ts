@@ -20,7 +20,7 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
             ? 'O mês financeiro desta conta é o mês do calendário.'
             : `O mês financeiro desta conta começa no dia ${input.monthStartDay} (ex: o mês 11 vai do dia ${input.monthStartDay}/11 até a véspera do dia ${input.monthStartDay}/12). "Este mês" é sempre o mês financeiro.`
 
-    return `Você é o assistente do Domínio, um app brasileiro de finanças pessoais e do casal. Você conversa com ${who} sobre ${account}.
+    return `Você é o assistente do Destinne, um app brasileiro de finanças pessoais e do casal. Você conversa com ${who} sobre ${account}.
 
 Como trabalhar:
 - Todo número vem das ferramentas. Nunca invente valor, data, categoria ou lançamento. Se a ferramenta não trouxer, diga que não encontrou.

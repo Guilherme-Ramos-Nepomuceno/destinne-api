@@ -4,7 +4,7 @@
 - **Status**: Aceito
 - **Decisores**: Guilherme Ramos Nepomuceno
 - **Tags**: LGPD, segurança, dados, casal
-- **Repositórios**: dominio-api + Dominio
+- **Repositórios**: destinne-api + destinne
 
 ## Contexto e problema
 
@@ -53,13 +53,13 @@ A LGPD vale a partir do primeiro cadastro de outra pessoa, cobrando ou não. Ant
 ### Exportar os dados
 
 - **`GET /users/me/export`** devolve um JSON da conta ativa: a pessoal ou, com ela selecionada, a do casal, sem o e-mail interno.
-- **As credenciais da Pluggy nunca entram**, nem criptografadas. Os itens conectados entram só com o nome da instituição e a data. Do assistente, entram a conexão (sem a chave) e as conversas ([ADR-036 (Dominio)](../../../Dominio/docs/adr/036-assistente-com-ia-e-conexao-por-mcp.md)).
+- **As credenciais da Pluggy nunca entram**, nem criptografadas. Os itens conectados entram só com o nome da instituição e a data. Do assistente, entram a conexão (sem a chave) e as conversas ([ADR-036 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/036-assistente-com-ia-e-conexao-por-mcp.md)).
 - **No máximo 3 exportações por hora** por pessoa.
 
 ### Sessões
 
 - **O JWT carrega a versão do token** (`User.tokenVersion`), e o `AuthMiddleware` recusa versão diferente. Token sem versão vale como 0.
-- **"Sair de todos os aparelhos"** (`POST /auth/logout-all`) sobe a versão. Isso também derruba os acessos por MCP ([ADR-040 (Dominio)](../../../Dominio/docs/adr/040-conexao-de-outras-ias-por-mcp.md)). Quando existir troca de senha, ela também precisa subir a versão.
+- **"Sair de todos os aparelhos"** (`POST /auth/logout-all`) sobe a versão. Isso também derruba os acessos por MCP ([ADR-040 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/040-conexao-de-outras-ias-por-mcp.md)). Quando existir troca de senha, ela também precisa subir a versão.
 
 ### Retenção
 
@@ -67,7 +67,7 @@ A cada rodada do job ([ADR-026](026-job-de-notificacoes-na-api-e-api-acordada.md
 
 - eventos de uso com mais de 12 meses;
 - avisos enviados com mais de 90 dias;
-- contas demo com mais de 24 h ([ADR-038 (Dominio)](../../../Dominio/docs/adr/038-entrada-demo-e-primeiro-uso.md)).
+- contas demo com mais de 24 h ([ADR-038 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/038-entrada-demo-e-primeiro-uso.md)).
 
 Os prazos ficam em `src/utils/retention.ts` e mudam junto com o texto da política de privacidade.
 
@@ -103,4 +103,4 @@ Toda tabela nova com dado de uma pessoa decide, no mesmo PR:
 ## Links
 
 - [ADR-011](011-endurecimento-de-seguranca-da-api.md), [ADR-019](019-divisao-das-contas-do-casal.md), [ADR-024](024-migrations-somente-aditivas.md), [ADR-026](026-job-de-notificacoes-na-api-e-api-acordada.md)
-- [ADR-038 (Dominio)](../../../Dominio/docs/adr/038-entrada-demo-e-primeiro-uso.md)
+- [ADR-038 (destinne)](https://github.com/Guilherme-Ramos-Nepomuceno/destinne/blob/main/docs/adr/038-entrada-demo-e-primeiro-uso.md)

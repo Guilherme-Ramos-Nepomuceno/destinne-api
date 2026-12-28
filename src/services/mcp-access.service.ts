@@ -24,7 +24,7 @@ import {
     normalizeScopes,
 } from '../mcp/tokens'
 
-// Acesso de clientes MCP (Claude, ChatGPT, Cursor...) a uma conta do Domínio.
+// Acesso de clientes MCP (Claude, ChatGPT, Cursor...) a uma conta do Destinne.
 //
 // Dois caminhos dão no mesmo McpToken:
 // - OAuth (conector do claude.ai, ChatGPT): o SDK do MCP cuida dos endpoints;

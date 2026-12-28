@@ -110,7 +110,7 @@ describe('NotificationService', () => {
         expect(firstPayload.body).toBe('Sua semana começou: R$ 466,67 para gastar até sábado (07/11)')
         expect(firstPayload.url).toBe('/week')
         expect(pushService.sendToUser.mock.calls[1][1]).toEqual({
-            title: 'Domine o mês. Fique no azul.',
+            title: 'Dê destino ao mês. Fique no azul.',
             body: 'Monte o plano do mês em poucos minutos.',
             url: '/plan',
         })
@@ -123,7 +123,7 @@ describe('NotificationService', () => {
         await sut.run(SUNDAY_10H)
 
         expect(pushService.sendToUser.mock.calls[1][1]).toEqual({
-            title: 'Domine o mês. Fique no azul.',
+            title: 'Dê destino ao mês. Fique no azul.',
             body: 'O rascunho do plano está pronto para revisar.',
             url: '/plan',
         })

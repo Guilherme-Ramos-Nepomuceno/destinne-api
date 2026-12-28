@@ -6,11 +6,13 @@ import { IPlanUseCase } from '../../types/usecases/plan.usecase'
 import { IGoalUseCase } from '../../types/usecases/goal.usecase'
 import { ISavingsUseCase } from '../../types/usecases/savings.usecase'
 import { IInboxUseCase } from '../../types/usecases/inbox.usecase'
+import { ICategoryRuleUseCase } from '../../types/usecases/category-rule.usecase'
 import { SuggestionConfidence, SuggestionSource } from '../../types/usecases/categorization.usecase'
 import { todayInSaoPaulo } from '../../utils/plan-period'
 import { effectiveType } from '../../utils/expense-classification'
 import { ReadTool, ToolContext } from '../types'
 import { readableOptions } from './category-match'
+import { buildCategoryTools } from './category-tools'
 import {
     STATUS_LABEL,
     TYPE_LABEL,
@@ -37,6 +39,7 @@ export interface ReadToolServices {
     goals: Pick<IGoalUseCase, 'findAll'>
     savings: Pick<ISavingsUseCase, 'findAll'>
     inbox: Pick<IInboxUseCase, 'getInbox'>
+    rules: Pick<ICategoryRuleUseCase, 'list' | 'suggestions' | 'getGenericTerms'>
 }
 
 // Por que o app sugere a categoria, para o assistente poder explicar.
@@ -95,7 +98,7 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         label: 'Somando os gastos por categoria',
         kind: 'read',
         description:
-            'Total já pago por categoria num mês financeiro inteiro, igual à tela de estatísticas (não inclui o pendente). Para semana, dia, intervalo, vários meses ou incluir o pendente, use somar_lancamentos com agrupar_por "categoria".',
+            'Total já pago por categoria num mês financeiro inteiro, igual à tela de estatísticas (não inclui o pendente). Para semana, dia, intervalo, vários meses ou incluir o pendente, use somar_lancamentos com agrupar_por "categoria". Para se aprofundar numa categoria só, detalhe_da_categoria.',
         input: z.strictObject(periodInput),
         async run(ctx, input) {
             const { year, month } = resolvePeriod(ctx, input)
@@ -387,5 +390,6 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         listarCartoes,
         objetivosEReservas,
         aClassificar,
+        ...buildCategoryTools(s),
     ]
 }

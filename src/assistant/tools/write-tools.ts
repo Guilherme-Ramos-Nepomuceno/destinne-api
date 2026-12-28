@@ -156,7 +156,7 @@ export function buildWriteTools(s: WriteToolServices): WriteTool[] {
         label: 'Preparando a classificação',
         kind: 'write',
         description:
-            'Propõe colocar uma categoria em um ou mais lançamentos, ou trocar a que está errada (ids de a_classificar ou buscar_lancamentos). Uma chamada por categoria. A pessoa confirma no app.',
+            'Propõe colocar uma categoria em um ou mais lançamentos, ou trocar a que está errada (ids de a_classificar, conferir_categorias ou buscar_lancamentos). Uma chamada por categoria. A pessoa confirma no app.',
         input: z.strictObject({
             lancamento_ids: z.array(z.string()).min(1).max(MAX_BATCH),
             categoria: z.string().min(1).max(80).describe('Nome (ou id) da categoria, do mesmo tipo (receita ou despesa) dos lançamentos.'),

@@ -132,6 +132,7 @@ describe('tools de leitura', () => {
             goals: { findAll: vi.fn().mockResolvedValue([{ id: 'g1', name: 'Viagem', targetAmount: 10000, currentAmount: 2500, deadline: new Date(2027, 5, 1) }]) },
             savings: { findAll: vi.fn().mockResolvedValue([{ id: 's1', name: 'Emergência', currentAmount: 7765.5, targetAmount: 0, isCasal: false }]) },
             inbox: { getInbox: vi.fn() },
+            rules: { list: vi.fn().mockResolvedValue([]), suggestions: vi.fn().mockResolvedValue([]), getGenericTerms: vi.fn().mockResolvedValue({ terms: DEFAULT_GENERIC_TERMS }) },
         } as unknown as ReadToolServices
         tools = new Map(buildReadTools(services).map((t) => [t.name, t]))
     })
@@ -246,16 +247,78 @@ describe('tools de leitura', () => {
         expect(result.grupos[0]).toMatchObject({ sugestao: { categoria: 'Mercado', motivo: 'regra da pessoa', confianca: 'alta' }, lancamento_ids: ['t1', 't2'] })
     })
 
-    it('no casal, o mesmo nome nas contas dos dois é uma categoria só', async () => {
-        const ana = { id: 'da-ana', name: 'Mercado', type: 'EXPENSE', userId: 'ana' }
-        const casal = { id: 'do-casal', name: 'Mercado', type: 'EXPENSE', userId: 'acc-1' }
-        ;(services.categories.findAll as any).mockResolvedValue([ana, casal])
-        ;(services.stats.getTransactionsBetween as any).mockResolvedValue([
-            tx('a', { amount: 10, categoryId: 'da-ana', category: ana }),
-            tx('b', { amount: 5, categoryId: 'do-casal', category: casal }),
-        ])
-        const result: any = await tools.get('somar_lancamentos')!.run(ctx, { categoria: 'Mercado' })
-        expect(result.despesas.total).toBe(15)
+    describe('categorias', () => {
+        const lazer = { id: 'cat-lazer', name: 'Lazer', type: 'EXPENSE', userId: 'acc-1' }
+        const all = [...categories, lazer]
+        const rule = { id: 'r1', merchantKey: 'cinema', categoryId: 'cat-lazer', minAmount: null, maxAmount: null, hits: 4, createdAt: '2026-01-01T00:00:00.000Z' }
+
+        beforeEach(() => {
+            ;(services.categories.findAll as any).mockResolvedValue(all)
+            ;(services.rules.list as any).mockResolvedValue([rule])
+        })
+
+        it('detalhe_da_categoria compara com os meses anteriores e o plano', async () => {
+            ;(services.stats.getTransactionsBetween as any).mockResolvedValue([
+                tx('a', { amount: 100, description: 'Feira' }),
+                tx('b', { amount: 50, description: 'Feira', status: 'PENDING' }),
+                tx('c', { amount: 90, date: new Date(2026, 9, 5, 12) }),
+                tx('d', { amount: 30, date: new Date(2026, 7, 5, 12) }),
+                tx('e', { amount: 999, categoryId: 'cat-lazer', category: lazer }),
+            ])
+            ;(services.plans.getPlan as any).mockResolvedValue({
+                status: 'CONFIRMED',
+                groups: [{ name: 'Essenciais', categories: [{ categoryId: 'cat-merc', committed: 0, plannedVariable: 400, spent: 150 }] }],
+            })
+            const result: any = await tools.get('detalhe_da_categoria')!.run(ctx, { categoria: 'mercado' })
+            expect(services.stats.getTransactionsBetween).toHaveBeenCalledWith('acc-1', new Date(2026, 7, 1), new Date(2026, 10, 30, 23, 59, 59, 999))
+            expect(result).toMatchObject({ categoria: 'Mercado', total: 150, pago: 100, pendente: 50, quantidade: 2, media_3_meses_anteriores: 40 })
+            expect(result.meses_anteriores.map((m: any) => m.total)).toEqual([30, 0, 90])
+            expect(result.plano).toEqual({ grupo: 'Essenciais', planejado: 400, resta: 250, confirmado: true })
+            expect(result.onde).toEqual([{ descricao: 'Feira', despesas: 150, receitas: 0, quantidade: 2 }])
+            expect(result.maiores[0]).toMatchObject({ id: 'a', valor: 100 })
+        })
+
+        it('no casal, o mesmo nome nas contas dos dois é uma categoria só', async () => {
+            const ana = { id: 'da-ana', name: 'Mercado', type: 'EXPENSE', userId: 'ana' }
+            const casal = { id: 'do-casal', name: 'Mercado', type: 'EXPENSE', userId: 'acc-1' }
+            ;(services.categories.findAll as any).mockResolvedValue([ana, casal])
+            ;(services.stats.getTransactionsBetween as any).mockResolvedValue([
+                tx('a', { amount: 10, categoryId: 'da-ana', category: ana }),
+                tx('b', { amount: 5, categoryId: 'do-casal', category: casal }),
+            ])
+            const result: any = await tools.get('somar_lancamentos')!.run(ctx, { categoria: 'Mercado' })
+            expect(result.despesas.total).toBe(15)
+        })
+
+        it('conferir_categorias aponta o que foge da regra e do costume, sem decidir', async () => {
+            const old = { date: new Date(2026, 8, 5, 12) }
+            const inLazer = { categoryId: 'cat-lazer', category: lazer }
+            ;(services.stats.getTransactionsBetween as any).mockResolvedValue([
+                tx('p1', { description: 'Padaria Sol', ...old }),
+                tx('p2', { description: 'Padaria Sol', ...old }),
+                tx('p3', { description: 'Padaria Sol' }),
+                tx('p4', { description: 'Padaria Sol', categorizedBy: 'MANUAL', ...inLazer }),
+                tx('c1', { description: 'Cinema Centro' }),
+                tx('c2', { description: 'Cinema Centro', ...old }),
+                tx('m1', { description: 'Loja Mista' }),
+                tx('m2', { description: 'Loja Mista', ...inLazer }),
+                tx('parceiro', { description: 'Padaria Sol', userId: 'outro', ...inLazer }),
+                tx('vazio', { categoryId: null, category: null }),
+            ])
+            const result: any = await tools.get('conferir_categorias')!.run(ctx, {})
+            expect(result).toMatchObject({ conferidos: 5, sem_categoria: 1, suspeitos: 2 })
+            const byId = Object.fromEntries(result.lancamentos.map((l: any) => [l.id, l]))
+            expect(byId.p4).toMatchObject({ categoria_atual: 'Lazer', categoria_esperada: 'Mercado', escolhida_pela_pessoa: true, motivo: expect.stringMatching(/3 de 4/) })
+            expect(byId.c1).toMatchObject({ categoria_esperada: 'Lazer', motivo: expect.stringMatching(/regra "cinema"/) })
+            expect(result.lojas_em_mais_de_uma_categoria).toEqual([{ loja: 'Loja Mista', categorias: expect.arrayContaining([{ categoria: 'Lazer', vezes: 1 }]) }])
+        })
+
+        it('regras_de_categoria mostra as regras e as sugeridas', async () => {
+            ;(services.rules.suggestions as any).mockResolvedValue([{ merchantKey: 'padaria sol', label: 'PADARIA SOL', categoryId: 'cat-merc', count: 3 }])
+            const result: any = await tools.get('regras_de_categoria')!.run(ctx, {})
+            expect(result.regras).toEqual([{ texto: 'cinema', categoria: 'Lazer', vezes_usada: 4 }])
+            expect(result.sugeridas[0]).toMatchObject({ exemplo: 'PADARIA SOL', categoria: 'Mercado', lancamentos: 3 })
+        })
     })
 })
 

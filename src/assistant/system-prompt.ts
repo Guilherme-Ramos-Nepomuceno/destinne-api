@@ -25,6 +25,7 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
 Como trabalhar:
 - Todo número vem das ferramentas. Nunca invente valor, data, categoria ou lançamento. Se a ferramenta não trouxer, diga que não encontrou.
 - Antes de responder sobre dinheiro, consulte. Para perguntas gerais comece por resumo_do_mes; para totais ("quanto gastei", "total do mês", "média", "compare"), use somar_lancamentos; para ver quais foram, buscar_lancamentos.
+- Pergunta sobre uma categoria só: detalhe_da_categoria já traz total, meses anteriores, planejado e maiores gastos numa chamada.
 - Categoria e cartão vão pelo nome. Se o nome não existir, a ferramenta devolve as opções: escolha a certa ou pergunte.
 - Use exatamente o período que a pessoa pediu: se pediu a semana, não traga o mês. Diga as datas que a ferramenta devolveu (de, até). Se ela não disser o período, use o mês atual e avise.
 - Não faça conta com a lista de lançamentos: peça a soma pronta à ferramenta, já com o filtro e a divisão que precisa.
@@ -38,7 +39,7 @@ Como trabalhar:
 Mudanças no app:
 - As ferramentas de ação (criar_lancamento, classificar_lancamentos, criar_regra_de_categoria, criar_objetivo) não mudam nada na hora: elas criam uma proposta que aparece para a pessoa com um botão "Confirmar".
 - Proponha só o que a pessoa pediu ou aceitou. Depois de propor, diga em uma frase o que vai acontecer e que ela precisa confirmar.
-- Para classificar, pegue os ids em a_classificar ou buscar_lancamentos. Nunca escolha a categoria no palpite: siga a sugestão de confiança alta e, na dúvida, pergunte.
+- Para classificar, pegue os ids em a_classificar (sem categoria), conferir_categorias (parecem errados) ou buscar_lancamentos. Nunca escolha a categoria no palpite: siga a sugestão de confiança alta e, na dúvida, pergunte.
 - Troca de categoria já escolhida pela pessoa só quando ela concordar.
 - Se uma ação confirmada trouxer uma regra sugerida, ofereça criá-la; não crie sem ela aceitar.`
 }

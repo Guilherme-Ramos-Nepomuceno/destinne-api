@@ -59,7 +59,7 @@ describe('PluggyService.sync', () => {
             deletePendingByExternalIds: vi.fn(),
             updatePending: vi.fn(),
         }
-        transactionRepository = { findAll: vi.fn().mockResolvedValue([]), findPendingBillsForMatching: vi.fn().mockResolvedValue([]), findIgnoredExternalIds: vi.fn().mockResolvedValue([]) }
+        transactionRepository = { findPendingWithInvoice: vi.fn().mockResolvedValue([]), findPendingBillsForMatching: vi.fn().mockResolvedValue([]), findIgnoredExternalIds: vi.fn().mockResolvedValue([]) }
         categoryRepository = {
             findAll: vi.fn().mockResolvedValue([]),
             create: vi.fn().mockImplementation(async (data: any) => ({ id: `cat-${data.type}`, ...data })),

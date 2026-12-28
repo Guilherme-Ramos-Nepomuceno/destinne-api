@@ -28,6 +28,7 @@ import {
     ConfirmPendingResultDTO,
 } from '../types/usecases/pluggy.usecase'
 import { INVOICE_PAYMENT_CATEGORY_NAME } from '../utils/system-categories'
+import { isInvoicePurchase, purchaseInvoiceMonth } from '../utils/invoice-purchases'
 import { directSyncConfirmableIds } from '../utils/direct-sync'
 import { ISettingRepository } from '../types/protocols/setting-repository.protocol'
 import { IPluggyBankSyncUseCase } from '../types/usecases/pluggy-bank-sync.usecase'
@@ -390,22 +391,17 @@ export class PluggyService implements IPluggyUseCase {
         return created.id
     }
 
-    // Soma, por cartão de crédito + mês calendário da data da compra, o total
-    // ainda pendente — mesmo critério que `payFullInvoice`/`payPartialInvoice`
-    // já usam (não por `invoiceId`), pra garantir que o que eu bato aqui é
-    // exatamente o que seria marcado como pago depois. Soma tanto compras já
-    // confirmadas (Transaction PENDING de verdade) quanto compras que a
-    // Pluggy já trouxe mas a pessoa ainda não revisou/confirmou — o
-    // reconhecimento de pagamento de fatura não pode depender de já ter
-    // revisado cada compra uma por uma antes.
+    // Soma o que está pendente por cartão + fatura — mesmo critério de
+    // `payFullInvoice`, pra que o valor batido aqui seja o que seria marcado
+    // como pago. Conta também a compra que a Pluggy já trouxe e ainda está na
+    // revisão (sem fatura atribuída: vale o mês da compra).
     private async computeOpenInvoiceTotals(userId: string) {
-        const pending = await this.transactionRepository.findAll({ userId, status: 'PENDING' })
+        const pending = await this.transactionRepository.findPendingWithInvoice(userId)
         const totals = new Map<string, { cardId: string; month: string; total: number }>()
 
         for (const t of pending) {
-            if (!t.card?.hasCredit || !t.cardId) continue
-            const d = new Date(t.date)
-            const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+            if (!t.cardId || !isInvoicePurchase(t)) continue
+            const month = purchaseInvoiceMonth(t)
             const key = `${t.cardId}:${month}`
             const entry = totals.get(key) ?? { cardId: t.cardId, month, total: 0 }
             entry.total += Number(t.amount)
@@ -1328,9 +1324,8 @@ export class PluggyService implements IPluggyUseCase {
         const rowErrors: Array<{ pendingId: string; message: string }> = []
         const toDelete: string[] = []
 
-        // Confirmadas como "é pagamento de fatura": marca as compras já
-        // existentes daquele cartão/mês como pagas (reaproveita o mesmo
-        // "pagar fatura" que a tela de faturas já usa) E registra o próprio
+        // Confirmadas como "é pagamento de fatura": em cartão sem banco, marca
+        // as compras daquela fatura como pagas; e sempre registra o próprio
         // débito na conta corrente sob uma categoria exclusiva — senão o
         // saldo dessa conta nunca refletiria que o dinheiro saiu de verdade.
         // Uma chamada por cartão+mês único, mesmo que mais de uma linha tenha
@@ -1349,47 +1344,17 @@ export class PluggyService implements IPluggyUseCase {
 
         for (const group of invoicePaymentGroups.values()) {
             try {
-                // Compras que a Pluggy já trouxe pro mesmo cartão+mês mas a
-                // pessoa ainda não confirmou/categorizou individualmente — o
-                // reconhecimento de pagamento de fatura não depende mais de
-                // já ter revisado cada uma primeiro (ver computeOpenInvoiceTotals),
-                // então dar baixa na fatura precisa varrer e importar essas
-                // também, direto como pagas, usando a categoria já sugerida
-                // quando existe (nunca inventa uma) — e sem categoria quando não
-                // existe (cai na caixa de entrada), em vez de ficar de fora.
-                const allPending = await this.pluggyRepository.findPendingByUserId(userId)
-                const siblingPurchases = allPending.filter(
-                    (r) =>
-                        r.type === 'EXPENSE' &&
-                        r.accountMapping.paymentMethod === 'CREDIT' &&
-                        r.accountMapping.cardId === group.cardId &&
-                        `${r.date.getFullYear()}-${String(r.date.getMonth() + 1).padStart(2, '0')}` === group.month &&
-                        !group.rows.some((gr) => gr.id === r.id),
-                )
-                for (const purchase of siblingPurchases) {
-                    const purchaseCategoryId = purchase.categoryId ?? purchase.suggestedCategoryId ?? null
-                    await this.transactionService.create(userId, {
-                        description: purchase.description,
-                        amount: Number(purchase.amount),
-                        type: 'EXPENSE',
-                        status: 'PAID',
-                        date: purchase.date,
-                        categoryId: purchaseCategoryId,
-                        categorizedBy: categorizedByForPending(purchase, purchaseCategoryId),
-                        cardId: purchase.accountMapping.cardId,
-                        paymentMethod: purchase.accountMapping.paymentMethod ?? undefined,
-                        originalDescription: purchase.originalDescription,
-                        externalId: purchase.externalId,
-                    })
-                }
-                if (siblingPurchases.length > 0) await this.pluggyRepository.deletePendingByIds(siblingPurchases.map((r) => r.id))
-
-                try {
-                    await this.transactionService.payFullInvoice(userId, group.cardId, group.month)
-                } catch (error: any) {
-                    // Nada REAL pendente pra marcar (pode já ter sido tudo
-                    // coberto pela varredura acima) — não é uma falha.
-                    if (!(error instanceof AppError) || error.statusCode !== 400) throw error
+                // Cartão ligado ao banco: quem diz se a fatura foi paga é o banco
+                // (settleBankPaidInvoices, no fim). Dar baixa por aqui pagaria a
+                // fatura aberta quando a que foi paga já não tem nada pendente.
+                // Compra ainda na revisão continua lá, para a pessoa conferir.
+                if (!(await this.bankSyncService?.cardHasBankCredit(group.cardId))) {
+                    try {
+                        await this.transactionService.payFullInvoice(userId, group.cardId, group.month)
+                    } catch (error: any) {
+                        // Nada pendente pra marcar — não é uma falha.
+                        if (!(error instanceof AppError) || error.statusCode !== 400) throw error
+                    }
                 }
                 for (const row of group.rows) {
                     await this.transactionService.create(userId, {

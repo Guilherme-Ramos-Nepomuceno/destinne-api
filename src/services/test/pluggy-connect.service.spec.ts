@@ -88,7 +88,7 @@ describe('PluggyService — connect token e webhook', () => {
         sut = new PluggyService(
             pluggyRepository,
             {} as any,
-            { findAll: vi.fn().mockResolvedValue([]) } as any,
+            { findPendingWithInvoice: vi.fn().mockResolvedValue([]) } as any,
             {} as any,
             {} as any,
             { findAll: vi.fn().mockResolvedValue([]), create: vi.fn().mockImplementation(async (d: any) => ({ id: `cat-${d.type}`, ...d })), update: vi.fn() } as any,
@@ -279,7 +279,7 @@ describe('PluggyService — saúde da conexão, remover banco e transações do 
         sut = new PluggyService(
             pluggyRepository,
             {} as any,
-            { findAll: vi.fn().mockResolvedValue([]) } as any,
+            { findPendingWithInvoice: vi.fn().mockResolvedValue([]) } as any,
             {} as any,
             {} as any,
             { findAll: vi.fn().mockResolvedValue([]), create: vi.fn().mockImplementation(async (d: any) => ({ id: `cat-${d.type}`, ...d })), update: vi.fn() } as any,

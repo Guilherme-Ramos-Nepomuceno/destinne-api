@@ -1,7 +1,7 @@
 # ADR-027: Fatura aberta como "a pagar" do cartão e pendências reconhecidas pelo pagamento no banco
 
 - **Data**: 2026-11-14
-- **Revisado**: 2026-12-06
+- **Revisado**: 2026-12-28
 - **Status**: Aceito
 - **Decisores**: Guilherme Ramos Nepomuceno
 - **Tags**: cartões, faturas, pendências, open-finance
@@ -26,6 +26,13 @@
 - Em cartão ligado ao banco, o total da fatura soma o que tem `externalId` mais a fila de revisão do ciclo. Lançamento manual fica fora do total e é informado à parte. A mesma regra vale para o "registrado" das faturas fechadas pelo banco.
 - Na tela de Cartões, cada cartão mostra a sua fatura aberta. O topo mostra "A pagar nos cartões", a soma de todas elas. A barra continua sendo o limite em uso do banco.
 - O link do cartão abre `/invoices?card=…&month=AAAA-MM`. Ao sair da tela de faturas, o mês do app volta ao que estava.
+
+### Baixa das compras da fatura
+
+- Uma compra é da fatura gravada em `invoiceId`; sem ela, da que o dia de fechamento indica. O mês da compra não decide.
+- Só entra o lado crédito. Num cartão combinado, a conta paga no débito está no mesmo cartão, mas não é da fatura.
+- Em cartão ligado ao banco, as compras só viram pagas quando o banco diz que a fatura foi paga (`Invoice.bankPaid`). Confirmar "é o pagamento da fatura" na revisão registra a saída da conta e não muda as compras.
+- Em cartão sem banco, confirmar o pagamento dá baixa nas compras daquela fatura. A regra fica em `utils/invoice-purchases.ts`.
 
 ### Pendência paga pelo banco
 

@@ -7,6 +7,7 @@ import { IGoalUseCase } from '../../types/usecases/goal.usecase'
 import { ISavingsUseCase } from '../../types/usecases/savings.usecase'
 import { IInboxUseCase } from '../../types/usecases/inbox.usecase'
 import { ICategoryRuleUseCase } from '../../types/usecases/category-rule.usecase'
+import { ITransactionUseCase } from '../../types/usecases/transaction.usecase'
 import { SuggestionConfidence, SuggestionSource } from '../../types/usecases/categorization.usecase'
 import { todayInSaoPaulo } from '../../utils/plan-period'
 import { effectiveType } from '../../utils/expense-classification'
@@ -25,6 +26,7 @@ import {
     resolvePeriod,
     resolveRange,
 } from './format'
+import { buildScreenTools } from './screen-tools'
 import { filterRows, GROUPINGS, Grouping, groupRows, queryInput, QueryInput, QueryRow, totals } from './transaction-query'
 
 // Tools de leitura: só chamam os services que as telas já usam (mesmo escopo
@@ -35,11 +37,12 @@ export interface ReadToolServices {
     stats: Pick<IStatsUseCase, 'getTransactionsBetween' | 'getMonthData' | 'getTotalBalance' | 'getCardInvoices' | 'getCategoryBreakdown'>
     categories: Pick<ICategoryUseCase, 'findAll'>
     cards: Pick<ICardUseCase, 'findAll'>
-    plans: Pick<IPlanUseCase, 'getPlan' | 'getWeek'>
+    plans: Pick<IPlanUseCase, 'getPlan' | 'getWeek' | 'getClosingSummary'>
     goals: Pick<IGoalUseCase, 'findAll'>
     savings: Pick<ISavingsUseCase, 'findAll'>
     inbox: Pick<IInboxUseCase, 'getInbox'>
     rules: Pick<ICategoryRuleUseCase, 'list' | 'suggestions' | 'getGenericTerms'>
+    transactions: Pick<ITransactionUseCase, 'findAll'>
 }
 
 // Por que o app sugere a categoria, para o assistente poder explicar.
@@ -391,5 +394,6 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         objetivosEReservas,
         aClassificar,
         ...buildCategoryTools(s),
+        ...buildScreenTools(s),
     ]
 }

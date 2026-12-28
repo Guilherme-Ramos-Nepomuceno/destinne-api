@@ -34,7 +34,7 @@ export class AssistantToolbox {
         @inject(TOKENS.SettingService) private settings: ISettingUseCase,
     ) {
         this.tools = [
-            ...buildReadTools({ stats, categories, cards, plans, goals, savings, inbox, rules }),
+            ...buildReadTools({ stats, categories, cards, plans, goals, savings, inbox, rules, transactions }),
             ...buildWriteTools({ transactions, categories, cards, goals, inbox, rules, stats }),
         ]
     }

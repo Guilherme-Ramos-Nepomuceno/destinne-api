@@ -128,11 +128,12 @@ describe('tools de leitura', () => {
             },
             categories: { findAll: vi.fn().mockResolvedValue(categories) },
             cards: { findAll: vi.fn().mockResolvedValue(cards) },
-            plans: { getPlan: vi.fn(), getWeek: vi.fn() },
+            plans: { getPlan: vi.fn(), getWeek: vi.fn(), getClosingSummary: vi.fn() },
             goals: { findAll: vi.fn().mockResolvedValue([{ id: 'g1', name: 'Viagem', targetAmount: 10000, currentAmount: 2500, deadline: new Date(2027, 5, 1) }]) },
             savings: { findAll: vi.fn().mockResolvedValue([{ id: 's1', name: 'Emergência', currentAmount: 7765.5, targetAmount: 0, isCasal: false }]) },
             inbox: { getInbox: vi.fn() },
             rules: { list: vi.fn().mockResolvedValue([]), suggestions: vi.fn().mockResolvedValue([]), getGenericTerms: vi.fn().mockResolvedValue({ terms: DEFAULT_GENERIC_TERMS }) },
+            transactions: { findAll: vi.fn() },
         } as unknown as ReadToolServices
         tools = new Map(buildReadTools(services).map((t) => [t.name, t]))
     })
@@ -318,6 +319,55 @@ describe('tools de leitura', () => {
             const result: any = await tools.get('regras_de_categoria')!.run(ctx, {})
             expect(result.regras).toEqual([{ texto: 'cinema', categoria: 'Lazer', vezes_usada: 4 }])
             expect(result.sugeridas[0]).toMatchObject({ exemplo: 'PADARIA SOL', categoria: 'Mercado', lancamentos: 3 })
+        })
+    })
+
+    describe('telas', () => {
+        const pending = (id: string, day: Date, over = {}) => tx(id, { status: 'PENDING', recurrence: 'NONE', parentId: null, invoiceId: null, date: day, ...over })
+
+        it('contas_pendentes separa por prazo, mostra só a próxima de cada série e deixa o crédito fora', async () => {
+            ;(services.transactions.findAll as any).mockResolvedValue([
+                pending('atrasada', new Date(2026, 10, 20, 12), { amount: 100 }),
+                pending('hoje', new Date(2026, 10, 30, 12), { amount: 20, type: 'INCOME' }),
+                pending('aluguel', new Date(2026, 11, 5, 12), { amount: 1500, recurrence: 'MONTHLY' }),
+                pending('aluguel-2', new Date(2027, 0, 5, 12), { amount: 1500, recurrence: 'MONTHLY', parentId: 'aluguel' }),
+                pending('credito', new Date(2026, 11, 1, 12), { amount: 77, card: cards[0], cardId: 'card-nu' }),
+                pending('longe', new Date(2026, 11, 20, 12), { amount: 5 }),
+            ])
+            const result: any = await tools.get('contas_pendentes')!.run(ctx, {})
+            expect(services.transactions.findAll).toHaveBeenCalledWith('acc-1', { status: 'PENDING' })
+            expect(result).toMatchObject({ a_pagar: 1605, a_receber: 20, quantidade: 4 })
+            expect(result.prazos.map((p: any) => [p.prazo, p.contas.map((c: any) => c.id)])).toEqual([
+                ['atrasadas', ['atrasada']],
+                ['hoje', ['hoje']],
+                ['proximos_7_dias', ['aluguel']],
+                ['depois', ['longe']],
+            ])
+        })
+
+        it('recorrentes_e_parcelas soma as fixas do mês e o que falta das parcelas', async () => {
+            const parcel = (n: number, over = {}) => pending(`n${n}`, new Date(2026, 10 + n, 10, 12), { description: 'Notebook', amount: 300, installments: 4, currentInstallment: n, parentId: 'n1-paga', ...over })
+            ;(services.transactions.findAll as any).mockResolvedValue([
+                parcel(4),
+                parcel(3),
+                pending('luz', new Date(2026, 11, 5, 12), { description: 'Luz', amount: 200, recurrence: 'MONTHLY' }),
+                pending('luz-2', new Date(2027, 0, 5, 12), { description: 'Luz', amount: 200, recurrence: 'MONTHLY', parentId: 'luz' }),
+                pending('avulsa', new Date(2026, 11, 5, 12)),
+            ])
+            const result: any = await tools.get('recorrentes_e_parcelas')!.run(ctx, {})
+            expect(result.fixas_por_mes.a_pagar).toBe(200)
+            expect(result.fixas).toEqual([expect.objectContaining({ descricao: 'Luz', frequencia: 'mensal', proxima: '2026-12-05' })])
+            expect(result.parcelados).toEqual([expect.objectContaining({ proxima_parcela: '3/4', pendentes: 2, falta: 600 })])
+        })
+
+        it('fechamento_do_mes resume contra o plano e recusa mês que não chegou', async () => {
+            ;(services.plans.getClosingSummary as any).mockResolvedValue({
+                summary: { budgetAmount: 5000, plannedTotal: 4000, spentTotal: 3000, adherencePct: 75, savedFromWeeks: 100, leftover: 1900 },
+                pendingWishes: [{ name: 'Tênis', estimatedAmount: 400 }],
+            })
+            const run = (input: any) => tools.get('fechamento_do_mes')!.run(ctx, input) as Promise<any>
+            expect(await run({ mes: 10 })).toMatchObject({ mes: '2026-10', ainda_em_andamento: false, percentual_do_planejado: 75, sobra: 1900, desejos_sem_decisao: [{ nome: 'Tênis' }] })
+            expect((await run({ ano: 2027, mes: 5 })).erro).toBeDefined()
         })
     })
 })

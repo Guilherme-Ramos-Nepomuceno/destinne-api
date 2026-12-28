@@ -62,6 +62,7 @@ describe('envSchema', () => {
             const env = envSchema.parse(validEnv)
 
             expect(env.CORS_ORIGINS).toEqual([
+                'https://destinne.vercel.app',
                 'https://dominio-fawn.vercel.app',
                 'http://localhost:3001',
                 'http://localhost:3000',

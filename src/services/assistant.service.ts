@@ -20,12 +20,14 @@ import { PROVIDERS, PROVIDER_IDS, isModelAllowed, keyHint } from '../assistant/p
 import { buildSystemPrompt, turnPreamble } from '../assistant/system-prompt'
 import { TITLE_SYSTEM, cleanTitle, fallbackTitle, shouldRetitle, titlePrompt } from '../assistant/conversation-title'
 import { createExecutor, toToolSpec } from '../assistant/tool-schema'
+import { TurnTiming } from '../assistant/turn-timing'
 import { RunnerFactory } from '../assistant/runner-factory'
 import { listModels as defaultListModels } from '../assistant/model-catalog'
 import {
     AiProviderId,
     AssistantProviderError,
     AssistantStreamEvent,
+    ExecuteTool,
     PendingActionView,
     RunTurnResult,
 } from '../assistant/types'
@@ -217,6 +219,8 @@ export class AssistantService implements IAssistantUseCase {
     ): Promise<void> {
         // Conversa a resumir no título depois da resposta (fora da trava).
         let retitleFrom: TranscriptItem[] | null = null
+        const timing = new TurnTiming()
+        let outcome = 'erro'
         try {
             emit({ type: 'conversation', id: conversation.id, title: conversation.title })
 
@@ -237,7 +241,7 @@ export class AssistantService implements IAssistantUseCase {
             const tools = this.toolbox.all()
             const toolLabels: string[] = []
             const actionIds: string[] = []
-            const execute = createExecutor(tools, ctx, {
+            const runTool = createExecutor(tools, ctx, {
                 onStart: (tool) => {
                     if (!toolLabels.includes(tool.label)) toolLabels.push(tool.label)
                     emit({ type: 'tool', name: tool.name, label: tool.label, status: 'start' })
@@ -257,6 +261,17 @@ export class AssistantService implements IAssistantUseCase {
                 },
             })
 
+            const execute: ExecuteTool = async (name, input) => {
+                const toolStartedAt = Date.now()
+                try {
+                    return await runTool(name, input)
+                } finally {
+                    // Nome que a IA inventou não vai pro log.
+                    timing.tool(this.toolbox.find(name) ? name : 'desconhecida', Date.now() - toolStartedAt)
+                }
+            }
+
+            timing.prepared(JSON.stringify(conversation.messages).length)
             let result: RunTurnResult
             try {
                 result = await this.runnerFor(conversation.provider).runTurn({
@@ -270,6 +285,7 @@ export class AssistantService implements IAssistantUseCase {
                     emit,
                     signal,
                     maxRounds: MAX_TOOL_ROUNDS,
+                    onRound: (round) => timing.round(round),
                 })
             } catch (error) {
                 if (error instanceof AssistantProviderError) {
@@ -306,6 +322,7 @@ export class AssistantService implements IAssistantUseCase {
                 emit({ type: 'error', code: 'CONVERSATION_BUSY', message: 'Outra mensagem foi enviada ao mesmo tempo. Abra a conversa de novo.' })
                 return
             }
+            outcome = result.stop
             emit({ type: 'done', stop: result.stop })
             if (shouldRetitle(nextTranscript.filter((item) => item.role === 'user').length)) retitleFrom = nextTranscript
         } catch (error) {
@@ -313,6 +330,7 @@ export class AssistantService implements IAssistantUseCase {
             emit({ type: 'error', code: 'INTERNAL', message: 'Algo deu errado. Tente de novo.' })
         } finally {
             running.delete(conversation.id)
+            console.log(timing.line(conversation.provider, conversation.model, outcome))
         }
 
         // Depois do "done" o app já libera o campo; o stream só fecha quando o

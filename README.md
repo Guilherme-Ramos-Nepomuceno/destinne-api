@@ -144,7 +144,7 @@ O job é idempotente, só envia entre 8h e 21h de Brasília, respeita as prefer�
 
 ### Desempenho e banco
 
-- **Logs de tempo.** Cada requisição gera uma linha `[req] GET /cards 200 312ms`, com o padrão da rota, sem query string nem corpo. Consulta acima de `SLOW_QUERY_MS` gera `[slow-query] 450ms SELECT ...`, só com o SQL, nunca os parâmetros. `SLOW_QUERY_MS=0` loga todas.
+- **Logs de tempo.** Cada requisição gera uma linha `[req] GET /cards 200 312ms`, com o padrão da rota, sem query string nem corpo. Consulta acima de `SLOW_QUERY_MS` gera `[slow-query] 450ms SELECT ...`, só com o SQL, nunca os parâmetros. `SLOW_QUERY_MS=0` loga todas. Cada resposta do assistente gera `[assistant] resposta end em 9200ms | GOOGLE <modelo> | preparo 80ms | histórico 35 mil caracteres | IA 2x: ... | consultas: ...`, que separa o tempo do provedor do tempo das nossas consultas.
 - **Pooler.** Com Neon ou outro PgBouncer, o `DATABASE_URL` da aplicação usa o endereço com pooler e `pgbouncer=true&connection_limit=10&pool_timeout=20`. As migrations usam o endereço direto (o segredo `DIRECT_URL` do CI), porque o PgBouncer em modo transação não aguenta o lock do Prisma Migrate.
 - **Banco que dorme.** O `/health` não encosta no banco, e nenhuma rota pública encosta: assim ninguém acorda o banco de fora para gastar compute.
 

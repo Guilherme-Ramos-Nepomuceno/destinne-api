@@ -97,6 +97,9 @@ export interface RunTurnArgs {
     emit: (event: AssistantStreamEvent) => void
     signal: AbortSignal
     maxRounds: number
+    // Tempo de cada ida ao provedor, para o log. `firstMs`: até o primeiro
+    // pedaço da resposta (null = não veio, ou o provedor não informa).
+    onRound?: (timing: { firstMs: number | null; totalMs: number }) => void
 }
 
 export interface RunTurnResult {

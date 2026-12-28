@@ -288,6 +288,25 @@ describe('AssistantService', () => {
             await sut.stopChat('user-1', 'acc-1', 'conv-1')
         })
 
+        it('loga onde foi o tempo, sem a pergunta nem a resposta', async () => {
+            const log = vi.spyOn(console, 'log').mockImplementation(() => { })
+            repo.findConnection.mockResolvedValue(connectionRow())
+            repo.findConversation.mockResolvedValue(conversationRow())
+            repo.createAction.mockResolvedValue({ id: 'act-1', toolName: 'criar_lancamento', summary: 'x', status: 'PENDING', error: null } as any)
+            runner.runTurn.mockImplementation(async (args: RunTurnArgs) => {
+                args.onRound?.({ firstMs: 900, totalMs: 1200 })
+                await args.execute('criar_lancamento', { valor: 45 })
+                return { messages: [], text: 'resposta secreta', stop: 'end' }
+            })
+            const session = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'pergunta secreta' })
+            await session.run(() => { })
+
+            const line = log.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith('[assistant] resposta'))!
+            log.mockRestore()
+            expect(line).toMatch(/resposta end em \d+ms \| ANTHROPIC claude-opus-5-5 \| preparo \d+ms \| histórico 0 mil caracteres \| IA 1x: 1200ms \(1º sinal 900ms\) \| consultas: criar_lancamento \d+ms/)
+            expect(line).not.toContain('secreta')
+        })
+
         it('depois da resposta, a IA resume o assunto no título (o "done" sai antes)', async () => {
             repo.findConnection.mockResolvedValue(connectionRow())
             repo.createConversation.mockResolvedValue(conversationRow())

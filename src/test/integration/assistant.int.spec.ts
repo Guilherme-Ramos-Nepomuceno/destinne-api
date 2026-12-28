@@ -43,7 +43,7 @@ async function setup(runner: TurnRunner) {
 async function send(service: AssistantService, userId: string, message: string, conversationId?: string) {
     const events: AssistantStreamEvent[] = []
     const session = await service.prepareChat(userId, userId, { message, conversationId })
-    await session.run((e) => events.push(e), new AbortController().signal)
+    await session.run((e) => events.push(e))
     return { events, conversationId: session.conversationId }
 }
 

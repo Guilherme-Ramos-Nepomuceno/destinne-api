@@ -166,7 +166,7 @@ describe('AssistantService', () => {
 
             const session = await sut.prepareChat('user-1', 'acc-1', { message: '  quanto gastei?  ' })
             const { events, emit } = collect()
-            await session.run(emit, new AbortController().signal)
+            await session.run(emit)
 
             const created = repo.createConversation.mock.calls[0][0]
             expect(created).toMatchObject({ ownerId: 'user-1', accountId: 'acc-1', provider: 'ANTHROPIC', model: 'claude-opus-5-5' })
@@ -203,7 +203,7 @@ describe('AssistantService', () => {
 
             const session = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'registra 45 na feira' })
             const { events, emit } = collect()
-            await session.run(emit, new AbortController().signal)
+            await session.run(emit)
 
             expect(writeTool.apply).not.toHaveBeenCalled()
             expect(repo.createAction).toHaveBeenCalledWith({ conversationId: 'conv-1', toolName: 'criar_lancamento', input: { amount: 45 }, summary: 'Registrar 45' })
@@ -222,7 +222,7 @@ describe('AssistantService', () => {
             runner.runTurn.mockResolvedValue({ messages: [], text: 'ok', stop: 'end' })
 
             const session = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'e agora?' })
-            await session.run(() => { }, new AbortController().signal)
+            await session.run(() => { })
 
             expect(repo.listResolvedSince).toHaveBeenCalledWith('conv-1', new Date('2026-11-30T12:00:00.000Z'))
             expect(runner.runTurn.mock.calls[0][0].userText).toContain('ações desde a última mensagem: "Registrar 45" (confirmada)')
@@ -235,7 +235,7 @@ describe('AssistantService', () => {
 
             const session = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'oi' })
             const { events, emit } = collect()
-            await session.run(emit, new AbortController().signal)
+            await session.run(emit)
 
             expect(events.at(-1)).toEqual({ type: 'error', code: 'INVALID_KEY', message: 'Chave recusada' })
             expect(repo.saveConversationTurn).not.toHaveBeenCalled()
@@ -244,7 +244,7 @@ describe('AssistantService', () => {
             repo.deleteConversation.mockClear()
             repo.findConversation.mockResolvedValue(conversationRow({ transcript: [{ id: 'u', role: 'user', text: 'x', at: '2026-11-30T12:00:00.000Z' }] }))
             const second = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'oi' })
-            await second.run(() => { }, new AbortController().signal)
+            await second.run(() => { })
             expect(repo.deleteConversation).not.toHaveBeenCalled()
         })
 
@@ -255,10 +255,37 @@ describe('AssistantService', () => {
 
             const first = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'a' })
             await expect(sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'b' })).rejects.toMatchObject({ statusCode: 409 })
-            await first.run(() => { }, new AbortController().signal)
+            await first.run(() => { })
             // Depois que termina, libera.
             const again = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'c' })
-            await again.run(() => { }, new AbortController().signal)
+            await again.run(() => { })
+        })
+
+        it('resposta em andamento: a conversa traz a pergunta, e "Parar" interrompe só para quem é dono', async () => {
+            repo.findConnection.mockResolvedValue(connectionRow())
+            repo.findConversation.mockResolvedValue(conversationRow())
+            runner.runTurn.mockImplementation(
+                (args: RunTurnArgs) =>
+                    new Promise((resolve) => {
+                        args.signal.addEventListener('abort', () => resolve({ messages: [], text: 'até aqui', stop: 'aborted' }))
+                    }),
+            )
+
+            const session = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'quanto gastei?' })
+            const { events, emit } = collect()
+            const finished = session.run(emit)
+            await vi.waitFor(() => expect(runner.runTurn).toHaveBeenCalled())
+            expect((await sut.getConversation('user-1', 'acc-1', 'conv-1')).pendingMessage).toBe('quanto gastei?')
+
+            await expect(sut.stopChat('outra', 'acc-1', 'conv-1')).rejects.toMatchObject({ statusCode: 404 })
+            expect(runner.runTurn.mock.calls[0][0].signal.aborted).toBe(false)
+
+            await sut.stopChat('user-1', 'acc-1', 'conv-1')
+            await finished
+            expect(events.at(-1)).toEqual({ type: 'done', stop: 'aborted' })
+            expect((await sut.getConversation('user-1', 'acc-1', 'conv-1')).pendingMessage).toBeNull()
+            // Nada em andamento: "Parar" atrasado não dá erro.
+            await sut.stopChat('user-1', 'acc-1', 'conv-1')
         })
 
         it('depois da resposta, a IA resume o assunto no título (o "done" sai antes)', async () => {
@@ -275,7 +302,7 @@ describe('AssistantService', () => {
             })
 
             const session = await sut.prepareChat('user-1', 'acc-1', { message: 'quanto gastei com mercado?' })
-            await session.run((e) => order.push(e.type), new AbortController().signal)
+            await session.run((e) => order.push(e.type))
 
             expect(order.slice(-2)).toEqual(['done', 'complete'])
             expect(repo.updateConversationTitle).toHaveBeenCalledWith('conv-1', 'Gastos com mercado')
@@ -288,7 +315,7 @@ describe('AssistantService', () => {
             repo.findConversation.mockResolvedValue(conversationRow({ title: 'oi' }))
             const first = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'oi' })
             const { events, emit } = collect()
-            await first.run(emit, new AbortController().signal)
+            await first.run(emit)
             expect(events.at(-1)).toEqual({ type: 'done', stop: 'end' })
             expect(repo.updateConversationTitle).not.toHaveBeenCalled()
 
@@ -299,7 +326,7 @@ describe('AssistantService', () => {
             ]
             repo.findConversation.mockResolvedValue(conversationRow({ title: 'Já resumido', transcript: [...turn(1), ...turn(2), ...turn(3)] }))
             const fourth = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'mais uma' })
-            await fourth.run(() => { }, new AbortController().signal)
+            await fourth.run(() => { })
             expect(runner.complete).not.toHaveBeenCalled()
         })
 
@@ -310,7 +337,7 @@ describe('AssistantService', () => {
             repo.saveConversationTurn.mockResolvedValue(false)
             const session = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'oi' })
             const { events, emit } = collect()
-            await session.run(emit, new AbortController().signal)
+            await session.run(emit)
             expect(events.at(-1)).toMatchObject({ type: 'error', code: 'CONVERSATION_BUSY' })
         })
 

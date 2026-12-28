@@ -42,8 +42,9 @@ export const MAX_MESSAGE_CHARS = 4_000
 export const ACTION_TTL_MS = 24 * 60 * 60 * 1000
 
 // Conversas com uma resposta em andamento (o processo é um só; a trava
-// otimista no banco cobre o resto).
-const running = new Set<string>()
+// otimista no banco cobre o resto). Guarda a pergunta, para a tela que voltar
+// no meio mostrar o que está sendo respondido, e o que interrompe o provedor.
+const running = new Map<string, { message: string; abort: AbortController }>()
 
 function providerErrorToApp(error: AssistantProviderError): AppError {
     const status = error.code === 'INVALID_KEY' ? 400 : error.code === 'PROVIDER_RATE_LIMIT' ? 429 : 502
@@ -132,6 +133,9 @@ export class AssistantService implements IAssistantUseCase {
     }
 
     async getConversation(baseUserId: string, accountId: string, id: string): Promise<ConversationDTO> {
+        // Antes de ler o banco: se a resposta terminar no meio desta leitura, a
+        // tela pergunta de novo em vez de achar que ela se perdeu.
+        const pendingMessage = running.get(id)?.message ?? null
         const conversation = await this.ownedConversation(baseUserId, accountId, id)
         const [actions, connection] = await Promise.all([this.repository.listActions(id), this.repository.findConnection(baseUserId)])
         return {
@@ -143,7 +147,15 @@ export class AssistantService implements IAssistantUseCase {
             transcript: conversation.transcript as unknown as TranscriptItem[],
             actions: actions.map(actionView),
             canContinue: connection?.provider === conversation.provider,
+            pendingMessage,
         }
+    }
+
+    // "Parar" da tela. Sem resposta em andamento não faz nada (ela pode ter
+    // acabado de terminar).
+    async stopChat(baseUserId: string, accountId: string, id: string): Promise<void> {
+        await this.ownedConversation(baseUserId, accountId, id)
+        running.get(id)?.abort.abort()
     }
 
     async deleteConversation(baseUserId: string, accountId: string, id: string): Promise<void> {
@@ -184,12 +196,13 @@ export class AssistantService implements IAssistantUseCase {
         }
 
         if (running.has(conversation.id)) throw new AppError('Ainda estou respondendo a mensagem anterior', 409)
-        running.add(conversation.id)
-
         const apiKey = decryptWithKey(encryptionKey, connection.apiKeyCiphertext)
+        const abort = new AbortController()
+        running.set(conversation.id, { message, abort })
+
         return {
             conversationId: conversation.id,
-            run: (emit, signal) => this.runChat(conversation, connection, apiKey, baseUserId, message, emit, signal),
+            run: (emit) => this.runChat(conversation, connection, apiKey, baseUserId, message, emit, abort.signal),
         }
     }
 

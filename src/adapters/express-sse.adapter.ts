@@ -49,12 +49,9 @@ export const expressSseAdapter = (controller: SseController) => {
         res.setHeader('X-Accel-Buffering', 'no')
         res.flushHeaders()
 
-        // A pessoa fechou a tela ou apertou "Parar": interrompe o provedor também.
-        const abort = new AbortController()
-        res.on('close', () => {
-            if (!res.writableFinished) abort.abort()
-        })
-
+        // Conexão que cai não interrompe a resposta: o iPhone derruba a conexão
+        // sempre que a tela apaga ou o app sai da frente. A resposta termina, é
+        // gravada, e a tela a busca quando volta. "Parar" é outra rota.
         // `flush` vem do middleware de compressão; sem ele o gzip seguraria os eventos.
         const flush = () => (res as any).flush?.()
         const send = (event: unknown) => {
@@ -70,7 +67,7 @@ export const expressSseAdapter = (controller: SseController) => {
         }, HEARTBEAT_MS)
 
         try {
-            await prepared.session.run(send, abort.signal)
+            await prepared.session.run(send)
         } finally {
             clearInterval(heartbeat)
             if (!res.writableEnded) res.end()

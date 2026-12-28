@@ -95,6 +95,7 @@ import {
     GetAssistantConversationController,
     DeleteAssistantConversationController,
     AssistantChatController,
+    StopAssistantChatController,
     ConfirmAssistantActionController,
     RejectAssistantActionController,
 } from '../controllers/assistant.controller'
@@ -300,6 +301,7 @@ container.register(TOKENS.ListAssistantConversationsController, { useClass: List
 container.register(TOKENS.GetAssistantConversationController, { useClass: GetAssistantConversationController })
 container.register(TOKENS.DeleteAssistantConversationController, { useClass: DeleteAssistantConversationController })
 container.register(TOKENS.AssistantChatController, { useClass: AssistantChatController })
+container.register(TOKENS.StopAssistantChatController, { useClass: StopAssistantChatController })
 container.register(TOKENS.ConfirmAssistantActionController, { useClass: ConfirmAssistantActionController })
 container.register(TOKENS.RejectAssistantActionController, { useClass: RejectAssistantActionController })
 

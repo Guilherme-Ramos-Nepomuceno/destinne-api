@@ -9,6 +9,7 @@ const ctx: ToolContext = {
     baseUserId: 'user-1',
     now: new Date(2026, 10, 30, 10),
     monthStartDay: 1,
+    firstDayOfWeek: 0,
     currentPeriod: { year: 2026, month: 11 },
 }
 

@@ -1,3 +1,4 @@
+import { BankInvoiceForPayment } from '../../utils/bank-invoice-payment'
 import { PluggyClient } from 'pluggy-sdk'
 import { ProjectedInstallment } from '../../utils/card-installments'
 
@@ -53,6 +54,9 @@ export interface IPluggyBankSyncUseCase {
     getCardsBankInfo(cardIds: string[]): Promise<{ byCard: Map<string, CardBankDTO>; bankCreditCardIds: Set<string> }>
     getInvoiceBankSummary(invoice: { id: string; pluggyBillId: string | null; bankTotal: unknown; bankPaidAmount: unknown; bankMinimumPayment: unknown; bankPaid: boolean; bankSyncedAt: Date | null }): Promise<InvoiceBankSummaryDTO | null>
     cardHasBankCredit(cardId: string): Promise<boolean>
+    findBankInvoicesDueSince(userId: string, since: Date): Promise<BankInvoiceForPayment[]>
+    // Já existe um pagamento de fatura desse valor no período?
+    hasInvoicePayment(userId: string, amount: number, from: Date, to: Date): Promise<boolean>
     getOpenInvoice(cardId: string, bankLinked: boolean, now?: Date): Promise<OpenInvoiceDTO | null>
     // Parcelas de compras antigas que o banco ainda não mandou e que caem
     // nessa fatura (só cartão ligado ao banco; vazio nos outros).

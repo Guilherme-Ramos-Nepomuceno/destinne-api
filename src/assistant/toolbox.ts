@@ -34,8 +34,8 @@ export class AssistantToolbox {
         @inject(TOKENS.SettingService) private settings: ISettingUseCase,
     ) {
         this.tools = [
-            ...buildReadTools({ stats, transactions, categories, cards, plans, goals, savings, inbox }),
-            ...buildWriteTools({ transactions, categories, cards, goals, inbox, rules }),
+            ...buildReadTools({ stats, categories, cards, plans, goals, savings, inbox, rules, transactions }),
+            ...buildWriteTools({ transactions, categories, cards, goals, inbox, rules, stats }),
         ]
     }
 
@@ -53,6 +53,6 @@ export class AssistantToolbox {
         const setting = await this.settings.get(accountId, baseUserId)
         const monthStartDay = normalizeMonthStartDay(setting?.monthStartDay)
         const today = todayInSaoPaulo(now)
-        return { accountId, baseUserId, now, monthStartDay, currentPeriod: getPeriodKeyForDate(today, monthStartDay) }
+        return { accountId, baseUserId, now, monthStartDay, firstDayOfWeek: setting?.firstDayOfWeek ?? 0, currentPeriod: getPeriodKeyForDate(today, monthStartDay) }
     }
 }

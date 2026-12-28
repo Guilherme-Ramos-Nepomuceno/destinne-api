@@ -83,6 +83,8 @@ export class OpenAICompatibleRunner implements TurnRunner {
             let roundText = ''
             let finishReason: string | null = null
             const calls: PendingToolCall[] = []
+            const startedAt = Date.now()
+            let firstMs: number | null = null
 
             try {
                 const stream = await client.chat.completions.create(
@@ -96,6 +98,7 @@ export class OpenAICompatibleRunner implements TurnRunner {
                 )
 
                 for await (const chunk of stream) {
+                    firstMs ??= Date.now() - startedAt
                     const choice = chunk.choices[0]
                     if (!choice) continue
                     const delta = choice.delta
@@ -128,6 +131,8 @@ export class OpenAICompatibleRunner implements TurnRunner {
                     return { messages: messages.slice(0, committed), text: fullText, stop: 'aborted' }
                 }
                 throw translateOpenAIError(error, this.options.providerLabel) ?? error
+            } finally {
+                args.onRound?.({ firstMs, totalMs: Date.now() - startedAt })
             }
 
             const toolCalls = calls.filter(Boolean)

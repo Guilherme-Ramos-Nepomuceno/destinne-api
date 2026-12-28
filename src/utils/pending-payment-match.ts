@@ -7,7 +7,8 @@
 // PERTO DO VENCIMENTO. O nome só ajuda a desempatar ou a aceitar um valor um
 // pouco diferente (conta de luz que varia).
 //
-// Só sugere — a pessoa sempre confirma antes de qualquer baixa.
+// Só sugere — a pessoa confirma antes da baixa. A exceção é o caso sem dúvida
+// (isCertainPayment) com a sincronização direta ligada.
 
 import { descriptionsLooselyMatch } from './description-match'
 
@@ -80,6 +81,16 @@ export function findBestPendingForPayment<T extends PendingBill>(payment: BankPa
         }
     }
     return best
+}
+
+// Sem dúvida nenhuma: mesma conta, valor exato, perto do vencimento, uma única
+// pendência possível e um único lançamento do banco com esse valor na janela.
+export function isCertainPayment(payment: BankPayment, pending: PendingBill, pendings: PendingBill[], payments: BankPayment[]): boolean {
+    if (!pending.cardId || Math.abs(pending.amount - payment.amount) > EXACT_TOLERANCE) return false
+    if (scorePaymentMatch(pending, payment) === null) return false
+    const rivals = pendings.filter((p) => p.id !== pending.id && scorePaymentMatch(p, payment) !== null)
+    const otherPayments = payments.filter((p) => p.id !== payment.id && scorePaymentMatch(pending, p) !== null)
+    return rivals.length === 0 && otherPayments.length === 0
 }
 
 // Pareia várias pendências com vários lançamentos, um pra um: os pares mais

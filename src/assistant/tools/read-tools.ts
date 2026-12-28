@@ -1,14 +1,19 @@
 import { z } from 'zod'
 import { IStatsUseCase } from '../../types/usecases/stats.usecase'
-import { ITransactionUseCase } from '../../types/usecases/transaction.usecase'
 import { ICategoryUseCase } from '../../types/usecases/category.usecase'
 import { ICardUseCase } from '../../types/usecases/card.usecase'
 import { IPlanUseCase } from '../../types/usecases/plan.usecase'
 import { IGoalUseCase } from '../../types/usecases/goal.usecase'
 import { ISavingsUseCase } from '../../types/usecases/savings.usecase'
 import { IInboxUseCase } from '../../types/usecases/inbox.usecase'
+import { ICategoryRuleUseCase } from '../../types/usecases/category-rule.usecase'
+import { ITransactionUseCase } from '../../types/usecases/transaction.usecase'
+import { SuggestionConfidence, SuggestionSource } from '../../types/usecases/categorization.usecase'
 import { todayInSaoPaulo } from '../../utils/plan-period'
-import { ReadTool } from '../types'
+import { effectiveType } from '../../utils/expense-classification'
+import { ReadTool, ToolContext } from '../types'
+import { readableOptions } from './category-match'
+import { buildCategoryTools } from './category-tools'
 import {
     STATUS_LABEL,
     TYPE_LABEL,
@@ -16,29 +21,42 @@ import {
     isoDate,
     money,
     monthKey,
-    monthsEndingAt,
-    normalizeText,
     periodInput,
+    rangeView,
     resolvePeriod,
-    typeFromLabel,
+    resolveRange,
 } from './format'
+import { buildScreenTools } from './screen-tools'
+import { filterRows, GROUPINGS, Grouping, groupRows, queryInput, QueryInput, QueryRow, totals } from './transaction-query'
 
 // Tools de leitura: só chamam os services que as telas já usam (mesmo escopo
 // de conta, mesmo "mês financeiro") e devolvem um JSON enxuto, em português.
 // Nenhuma muda dado.
 
 export interface ReadToolServices {
-    stats: Pick<IStatsUseCase, 'getMonthData' | 'getTotalBalance' | 'getCardInvoices' | 'getCategoryBreakdown'>
-    transactions: Pick<ITransactionUseCase, 'findAll'>
+    stats: Pick<IStatsUseCase, 'getTransactionsBetween' | 'getMonthData' | 'getTotalBalance' | 'getCardInvoices' | 'getCategoryBreakdown'>
     categories: Pick<ICategoryUseCase, 'findAll'>
     cards: Pick<ICardUseCase, 'findAll'>
-    plans: Pick<IPlanUseCase, 'getPlan' | 'getWeek'>
+    plans: Pick<IPlanUseCase, 'getPlan' | 'getWeek' | 'getClosingSummary'>
     goals: Pick<IGoalUseCase, 'findAll'>
     savings: Pick<ISavingsUseCase, 'findAll'>
     inbox: Pick<IInboxUseCase, 'getInbox'>
+    rules: Pick<ICategoryRuleUseCase, 'list' | 'suggestions' | 'getGenericTerms'>
+    transactions: Pick<ITransactionUseCase, 'findAll'>
 }
 
-const MAX_TRANSACTIONS = 200
+// Por que o app sugere a categoria, para o assistente poder explicar.
+const SUGGESTION_REASON: Record<SuggestionSource, string> = {
+    RULE: 'regra da pessoa',
+    HISTORY: 'a pessoa já classificou igual',
+    MERCHANT: 'costume nessa loja',
+    PLUGGY: 'categoria que veio do banco',
+    DICTIONARY: 'palpite pelo nome da loja',
+}
+const SUGGESTION_CONFIDENCE: Record<SuggestionConfidence, string> = { HIGH: 'alta', MEDIUM: 'média', LOW: 'baixa' }
+
+const MAX_TRANSACTIONS = 50
+const DEFAULT_TRANSACTIONS = 20
 
 export function buildReadTools(s: ReadToolServices): ReadTool[] {
     const resumoDoMes: ReadTool<{ ano?: number; mes?: number }> = {
@@ -46,8 +64,8 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         label: 'Olhando o resumo do mês',
         kind: 'read',
         description:
-            'Resumo de um mês financeiro: receitas e despesas pagas, saldo do mês, faturas de cartão ainda a pagar, contas pendentes sem cartão, saldo em conta e total guardado. Use primeiro para perguntas gerais ("como estou esse mês?").',
-        input: z.object(periodInput),
+            'Resumo de um mês financeiro: receitas e despesas pagas, saldo do mês, faturas de cartão ainda a pagar, contas pendentes sem cartão, saldo em conta e total guardado. Use primeiro para perguntas gerais ("como estou esse mês?"). Só mês inteiro; para semana, dia ou intervalo, use somar_lancamentos.',
+        input: z.strictObject(periodInput),
         async run(ctx, input) {
             const { year, month } = resolvePeriod(ctx, input)
             const [data, balance] = await Promise.all([
@@ -83,8 +101,8 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         label: 'Somando os gastos por categoria',
         kind: 'read',
         description:
-            'Total gasto e recebido por categoria num mês financeiro, do maior para o menor, com o percentual de cada categoria nas despesas. "Sem categoria" agrupa o que ainda não foi classificado.',
-        input: z.object(periodInput),
+            'Total já pago por categoria num mês financeiro inteiro, igual à tela de estatísticas (não inclui o pendente). Para semana, dia, intervalo, vários meses ou incluir o pendente, use somar_lancamentos com agrupar_por "categoria". Para se aprofundar numa categoria só, detalhe_da_categoria.',
+        input: z.strictObject(periodInput),
         async run(ctx, input) {
             const { year, month } = resolvePeriod(ctx, input)
             const breakdown = await s.stats.getCategoryBreakdown(ctx.accountId, year, month)
@@ -100,78 +118,70 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         },
     }
 
-    const buscarLancamentos: ReadTool<{
-        ano?: number
-        mes?: number
-        quantidade_de_meses?: number
-        tipo?: 'receita' | 'despesa'
-        status?: 'pago' | 'pendente'
-        categoria_id?: string
-        cartao_id?: string
-        texto?: string
-        limite?: number
-    }> = {
+    const query = async (ctx: ToolContext, input: QueryInput) => {
+        const range = resolveRange(ctx, input)
+        const [transactions, categories, cards] = await Promise.all([
+            s.stats.getTransactionsBetween(ctx.accountId, range.start, range.end),
+            input.categoria ? s.categories.findAll(ctx.accountId) : [],
+            input.cartao ? s.cards.findAll(ctx.accountId) : [],
+        ])
+        const options = input.categoria ? readableOptions(categories, ctx.accountId, input.categoria) : []
+        return { range, rows: filterRows(transactions, input, { categories: options, cards }) }
+    }
+
+    const somarLancamentos: ReadTool<QueryInput & { agrupar_por?: Grouping }> = {
+        name: 'somar_lancamentos',
+        label: 'Fazendo as contas',
+        kind: 'read',
+        description:
+            'Faz a conta: total de despesas e receitas num período qualquer (dia, semana, mês, intervalo de datas), com filtros e, se quiser, dividido por categoria, cartão, dia, semana, mês ou descrição. Use para todo "quanto gastei", "total", "média" e "compare". Traz só números, sem a lista. `total` = `pago` + `pendente`; para "quanto gastei", responda o total e diga quanto ainda está pendente, se houver. Uma chamada basta: para comparar meses, use quantidade_de_meses com agrupar_por "mes".',
+        input: z.strictObject({
+            ...queryInput,
+            agrupar_por: z.enum(GROUPINGS).optional().describe('Divide o total. "descricao" agrupa por loja ou nome do lançamento.'),
+        }),
+        async run(ctx, input) {
+            const { range, rows } = await query(ctx, input)
+            return {
+                periodo: rangeView(ctx, range),
+                ...totals(rows),
+                ...(input.agrupar_por ? { grupos: groupRows(ctx, rows, input.agrupar_por) } : {}),
+            }
+        },
+    }
+
+    const buscarLancamentos: ReadTool<QueryInput & { ordenar_por?: 'recentes' | 'maiores'; limite?: number }> = {
         name: 'buscar_lancamentos',
         label: 'Procurando lançamentos',
         kind: 'read',
         description:
-            'Lista lançamentos (receitas e despesas) com filtros. Devolve a soma e a quantidade de tudo que bateu no filtro, e os itens mais recentes até o limite. Para "quanto gastei com X", filtre por texto ou categoria e use a soma. `quantidade_de_meses` volta no tempo a partir do mês informado (ex: 3 = este mês e os 2 anteriores).',
-        input: z.object({
-            ...periodInput,
-            quantidade_de_meses: z.number().int().min(1).max(12).optional().describe('Quantos meses olhar, terminando no mês informado. Padrão 1.'),
-            tipo: z.enum(['receita', 'despesa']).optional(),
-            status: z.enum(['pago', 'pendente']).optional(),
-            categoria_id: z.string().optional().describe('Id da categoria (veja listar_categorias).'),
-            cartao_id: z.string().optional().describe('Id do cartão ou conta (veja listar_cartoes).'),
-            texto: z.string().min(2).max(80).optional().describe('Trecho da descrição, sem diferenciar acento ou maiúscula.'),
-            limite: z.number().int().min(1).max(MAX_TRANSACTIONS).optional().describe('Quantos itens listar (padrão 30). A soma sempre considera todos.'),
+            'Lista os lançamentos um a um, com id. Use quando a pessoa quer ver quais foram, ou quando você precisa dos ids. Para totais, use somar_lancamentos. A soma devolvida já considera tudo o que bateu no filtro, mesmo o que não coube na lista: nunca some a lista você mesmo.',
+        input: z.strictObject({
+            ...queryInput,
+            ordenar_por: z.enum(['recentes', 'maiores']).optional().describe('Padrão: recentes. "maiores" = maior valor primeiro.'),
+            limite: z.number().int().min(1).max(MAX_TRANSACTIONS).optional().describe('Quantos listar (padrão 20).'),
         }),
         async run(ctx, input) {
-            const end = resolvePeriod(ctx, input)
-            const months = monthsEndingAt(end.year, end.month, input.quantidade_de_meses ?? 1)
-            const [categories, cards] = await Promise.all([s.categories.findAll(ctx.accountId), s.cards.findAll(ctx.accountId)])
-            const categoryName = new Map(categories.map((c) => [c.id, c.name]))
-            const cardName = new Map(cards.map((c) => [c.id, c.name]))
-
-            const lists = await Promise.all(
-                months.map((m) =>
-                    s.transactions.findAll(ctx.accountId, {
-                        month: monthKey(m),
-                        type: input.tipo ? typeFromLabel(input.tipo) : undefined,
-                        status: input.status === 'pago' ? 'PAID' : input.status === 'pendente' ? 'PENDING' : undefined,
-                        categoryId: input.categoria_id,
-                        cardId: input.cartao_id,
-                        compact: true,
-                    }),
-                ),
-            )
-
-            const needle = input.texto ? normalizeText(input.texto) : null
-            const all = lists
-                .flat()
-                .filter((t: any) => t.status !== 'CANCELLED')
-                .filter((t: any) => !needle || normalizeText(`${t.description} ${t.originalDescription ?? ''}`).includes(needle))
-                .sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime())
-
-            const sum = (type: 'INCOME' | 'EXPENSE') => money(all.filter((t: any) => t.type === type).reduce((acc: number, t: any) => acc + Number(t.amount), 0))
-            const limit = input.limite ?? 30
-
+            const { range, rows } = await query(ctx, input)
+            const byDate = (a: QueryRow, b: QueryRow) => new Date(b.raw.date).getTime() - new Date(a.raw.date).getTime()
+            const sorted = [...rows].sort(input.ordenar_por === 'maiores' ? (a, b) => Math.abs(b.amount) - Math.abs(a.amount) || byDate(a, b) : byDate)
+            const shown = sorted.slice(0, input.limite ?? DEFAULT_TRANSACTIONS)
             return {
-                periodo: months.length === 1 ? monthKey(months[0]) : `${monthKey(months[0])} a ${monthKey(months[months.length - 1])}`,
-                encontrados: all.length,
-                soma_despesas: sum('EXPENSE'),
-                soma_receitas: sum('INCOME'),
-                mostrando: Math.min(limit, all.length),
-                lancamentos: all.slice(0, limit).map((t: any) => ({
+                periodo: rangeView(ctx, range),
+                encontrados: rows.length,
+                mostrando: shown.length,
+                soma: totals(rows),
+                // Campo vazio não vai: numa lista, os nulos eram boa parte do texto.
+                lancamentos: shown.map(({ raw: t, excluded }) => ({
                     id: t.id,
                     data: isoDate(t.date),
                     descricao: t.description,
                     valor: money(t.amount),
-                    tipo: TYPE_LABEL[t.type as 'INCOME' | 'EXPENSE'],
-                    status: STATUS_LABEL[t.status as 'PAID' | 'PENDING' | 'CANCELLED'],
-                    categoria: t.categoryId ? (categoryName.get(t.categoryId) ?? null) : 'Sem categoria',
-                    cartao: t.cardId ? (cardName.get(t.cardId) ?? null) : null,
-                    parcela: t.installments ? `${t.currentInstallment}/${t.installments}` : null,
+                    tipo: TYPE_LABEL[effectiveType(t)],
+                    status: STATUS_LABEL[t.status],
+                    categoria: t.category?.name ?? 'Sem categoria',
+                    ...(t.card ? { cartao: t.card.name } : {}),
+                    ...(t.installments ? { parcela: `${t.currentInstallment}/${t.installments}` } : {}),
+                    ...(excluded ? { fora_da_soma: true } : {}),
                 })),
             }
         },
@@ -183,7 +193,7 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         kind: 'read',
         description:
             'O planejamento do mês: orçamento, renda recebida e a receber, quanto foi planejado e gasto por grupo e por categoria (com a média dos últimos 3 meses), margem livre, desejos do mês e o que sobra. Use para "estou dentro do plano?" e "onde estou estourando?".',
-        input: z.object(periodInput),
+        input: z.strictObject(periodInput),
         async run(ctx, input) {
             const { year, month } = resolvePeriod(ctx, input)
             if (isFuturePeriod(ctx, { year, month })) return { erro: 'Ainda não há plano para esse mês.' }
@@ -252,7 +262,7 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         label: 'Conferindo as faturas',
         kind: 'read',
         description: 'Faturas dos cartões de crédito num mês: total, quanto ainda está pendente e quantos lançamentos pendentes, por cartão.',
-        input: z.object(periodInput),
+        input: z.strictObject(periodInput),
         async run(ctx, input) {
             const { year, month } = resolvePeriod(ctx, input)
             const invoices = await s.stats.getCardInvoices(ctx.accountId, year, month)
@@ -276,11 +286,16 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         name: 'listar_categorias',
         label: 'Lendo suas categorias',
         kind: 'read',
-        description: 'Categorias da conta com id, nome e tipo (receita ou despesa). Use para achar o id antes de filtrar ou classificar.',
-        input: z.object({}),
+        description: 'Nomes e tipos (receita ou despesa) das categorias da conta. As outras ferramentas aceitam o nome; use esta para escolher a categoria certa ou mostrar a lista.',
+        input: z.strictObject({}),
         async run(ctx) {
             const categories = await s.categories.findAll(ctx.accountId)
-            return categories.map((c) => ({ id: c.id, nome: c.name, tipo: TYPE_LABEL[c.type] }))
+            return categories.map((c) => ({
+                id: c.id,
+                nome: c.name,
+                tipo: TYPE_LABEL[c.type],
+                ...(c.excludedFromTotals ? { fora_dos_totais: true } : {}),
+            }))
         },
     }
 
@@ -341,19 +356,24 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         label: 'Abrindo os lançamentos sem categoria',
         kind: 'read',
         description:
-            'Lançamentos que ainda não têm categoria, agrupados por estabelecimento, com a sugestão de categoria do app quando existe. Use antes de propor classificações.',
-        input: z.object({}),
+            'Lançamentos que ainda não têm categoria, agrupados por estabelecimento, com a categoria que o app sugere, o motivo e a confiança. Use antes de propor classificações. Confiança alta pode ser proposta direto; média ou baixa, e grupo sem sugestão, pergunte antes.',
+        input: z.strictObject({}),
         async run(ctx) {
             const [inbox, categories] = await Promise.all([s.inbox.getInbox(ctx.accountId), s.categories.findAll(ctx.accountId)])
             const categoryName = new Map(categories.map((c) => [c.id, c.name]))
             return {
                 total: inbox.total,
+                ...(inbox.groups.length > 40 ? { grupos_nao_mostrados: inbox.groups.length - 40 } : {}),
                 grupos: inbox.groups.slice(0, 40).map((g) => ({
                     estabelecimento: g.label,
                     quantidade: g.count,
                     total: money(g.totalAmount),
                     sugestao: g.suggestion
-                        ? { categoria_id: g.suggestion.categoryId, categoria: categoryName.get(g.suggestion.categoryId) ?? null }
+                        ? {
+                            categoria: categoryName.get(g.suggestion.categoryId) ?? null,
+                            motivo: SUGGESTION_REASON[g.suggestion.source],
+                            confianca: SUGGESTION_CONFIDENCE[g.suggestion.confidence],
+                        }
                         : null,
                     lancamento_ids: g.transactions.map((t) => t.id),
                 })),
@@ -364,6 +384,7 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
     return [
         resumoDoMes,
         gastosPorCategoria,
+        somarLancamentos,
         buscarLancamentos,
         planoDoMes,
         semanaAtual,
@@ -372,5 +393,7 @@ export function buildReadTools(s: ReadToolServices): ReadTool[] {
         listarCartoes,
         objetivosEReservas,
         aClassificar,
+        ...buildCategoryTools(s),
+        ...buildScreenTools(s),
     ]
 }

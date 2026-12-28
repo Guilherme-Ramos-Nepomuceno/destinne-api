@@ -1,7 +1,7 @@
 import { injectable } from 'tsyringe'
 import { prisma } from '../config/prisma'
 import { Prisma, CategorizedBy } from '@prisma/client'
-import { ITransactionRepository, TransactionFilters, PendingBillForMatching, BankPaymentCandidate } from '../types/protocols/transaction-repository.protocol'
+import { ITransactionRepository, TransactionFilters, PendingBillForMatching, PendingWithInvoice, BankPaymentCandidate } from '../types/protocols/transaction-repository.protocol'
 
 @injectable()
 export class TransactionRepository implements ITransactionRepository {
@@ -105,6 +105,18 @@ export class TransactionRepository implements ITransactionRepository {
             include: { category: true, card: true },
             orderBy: { date: 'asc' },
         })
+    }
+
+    async findPendingWithInvoice(userId: string, cardId?: string): Promise<PendingWithInvoice[]> {
+        const rows = await prisma.transaction.findMany({
+            where: { userId, status: 'PENDING', ...(cardId ? { cardId } : {}) },
+            select: {
+                id: true, amount: true, date: true, type: true, cardId: true, paymentMethod: true,
+                card: { select: { hasCredit: true, hasDebit: true, closingDate: true } },
+                invoice: { select: { year: true, month: true } },
+            },
+        })
+        return rows.map((r) => ({ ...r, amount: Number(r.amount) }))
     }
 
     async findByCardAndMonth(cardId: string, userId: string) {

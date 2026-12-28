@@ -426,6 +426,7 @@ const listAssistantConversationsController = container.resolve<Controller>(TOKEN
 const getAssistantConversationController = container.resolve<Controller>(TOKENS.GetAssistantConversationController)
 const deleteAssistantConversationController = container.resolve<Controller>(TOKENS.DeleteAssistantConversationController)
 const assistantChatController = container.resolve<SseController>(TOKENS.AssistantChatController)
+const stopAssistantChatController = container.resolve<Controller>(TOKENS.StopAssistantChatController)
 const confirmAssistantActionController = container.resolve<Controller>(TOKENS.ConfirmAssistantActionController)
 const rejectAssistantActionController = container.resolve<Controller>(TOKENS.RejectAssistantActionController)
 
@@ -437,6 +438,7 @@ routes.get('/assistant/conversations', auth, route(listAssistantConversationsCon
 routes.get('/assistant/conversations/:id', auth, route(getAssistantConversationController))
 routes.delete('/assistant/conversations/:id', auth, route(deleteAssistantConversationController))
 routes.post('/assistant/chat', auth, noDemo, assistantRateLimit, expressSseAdapter(assistantChatController))
+routes.post('/assistant/conversations/:id/stop', auth, noDemo, route(stopAssistantChatController))
 routes.post('/assistant/actions/:id/confirm', auth, noDemo, route(confirmAssistantActionController))
 routes.post('/assistant/actions/:id/reject', auth, route(rejectAssistantActionController))
 

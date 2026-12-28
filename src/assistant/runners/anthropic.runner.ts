@@ -112,6 +112,8 @@ export class AnthropicRunner implements TurnRunner {
 
         for (let round = 0; round < args.maxRounds; ) {
             let roundHasText = false
+            const startedAt = Date.now()
+            let firstMs: number | null = null
             const stream = client.beta.messages.stream(
                 {
                     model: args.model,
@@ -129,6 +131,7 @@ export class AnthropicRunner implements TurnRunner {
             )
 
             stream.on('text', (delta) => {
+                firstMs ??= Date.now() - startedAt
                 if (!roundHasText && fullText) {
                     args.emit({ type: 'text', delta: '\n\n' })
                     fullText += '\n\n'
@@ -152,6 +155,8 @@ export class AnthropicRunner implements TurnRunner {
                 // Entrada de tool ilegível ou conexão caída no meio: refaz o turno.
                 jsonRetries++
                 continue
+            } finally {
+                args.onRound?.({ firstMs, totalMs: Date.now() - startedAt })
             }
 
             if (message.stop_reason === 'refusal') {

@@ -53,11 +53,13 @@ export interface ConversationDTO extends ConversationListItem {
     actions: PendingActionView[]
     // Conversa com outro provedor que o configurado agora: só leitura.
     canContinue: boolean
+    // Pergunta que ainda está sendo respondida (null = nada em andamento).
+    pendingMessage: string | null
 }
 
 export interface ChatSession {
     conversationId: string
-    run(emit: (event: AssistantStreamEvent) => void, signal: AbortSignal): Promise<void>
+    run(emit: (event: AssistantStreamEvent) => void): Promise<void>
 }
 
 export interface IAssistantUseCase {
@@ -72,6 +74,7 @@ export interface IAssistantUseCase {
 
     // Confere tudo antes de abrir o stream (erros aqui viram HTTP normal).
     prepareChat(baseUserId: string, accountId: string, data: { conversationId?: string; message: string }): Promise<ChatSession>
+    stopChat(baseUserId: string, accountId: string, id: string): Promise<void>
 
     confirmAction(baseUserId: string, accountId: string, actionId: string): Promise<PendingActionView>
     rejectAction(baseUserId: string, accountId: string, actionId: string): Promise<PendingActionView>

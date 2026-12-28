@@ -1,3 +1,4 @@
+import { INVOICE_PAYMENT_CATEGORY_NAME } from '../utils/system-categories'
 import { injectable } from 'tsyringe'
 import { prisma } from '../config/prisma'
 import { looksLikeCreditCardPaymentEcho } from '../utils/pluggy-payment-echo'
@@ -157,6 +158,21 @@ export class BankSyncRepository implements IBankSyncRepository {
     async cardHasBankCredit(cardId: string) {
         const count = await prisma.pluggyAccountMapping.count({
             where: { cardId, OR: [{ paymentMethod: 'CREDIT' }, { accountType: 'CREDIT' }] },
+        })
+        return count > 0
+    }
+
+    async findBankInvoicesDueSince(userId: string, since: Date) {
+        const rows = await prisma.invoice.findMany({
+            where: { card: { userId }, pluggyBillId: { not: null }, bankTotal: { not: null }, dueDate: { gte: since } },
+            select: { cardId: true, year: true, month: true, closingDate: true, dueDate: true, bankTotal: true },
+        })
+        return rows.map(({ bankTotal, ...r }) => ({ ...r, total: Number(bankTotal) }))
+    }
+
+    async hasInvoicePayment(userId: string, amount: number, from: Date, to: Date) {
+        const count = await prisma.transaction.count({
+            where: { userId, type: 'EXPENSE', status: 'PAID', amount, date: { gte: from, lte: to }, category: { name: INVOICE_PAYMENT_CATEGORY_NAME } },
         })
         return count > 0
     }

@@ -12,6 +12,8 @@ export interface ToolContext {
     baseUserId: string
     now: Date
     monthStartDay: number
+    // 0 = domingo (Setting.firstDayOfWeek).
+    firstDayOfWeek: number
     // Mês financeiro de hoje (respeita o dia de início do mês da conta).
     currentPeriod: { year: number; month: number }
 }
@@ -34,6 +36,8 @@ export interface ReadTool<I = any> extends ToolBase<I> {
 // `payload` já conferido. No app, `apply` só roda no "Confirmar".
 export interface WriteTool<I = any, P = any> extends ToolBase<I> {
     kind: 'write'
+    // Muda algo que já existe, em vez de só criar: o MCP avisa o cliente.
+    changesExisting?: boolean
     prepare(ctx: ToolContext, input: I): Promise<{ summary: string; payload: P }>
     apply(ctx: ToolContext, payload: P): Promise<unknown>
 }
@@ -97,6 +101,9 @@ export interface RunTurnArgs {
     emit: (event: AssistantStreamEvent) => void
     signal: AbortSignal
     maxRounds: number
+    // Tempo de cada ida ao provedor, para o log. `firstMs`: até o primeiro
+    // pedaço da resposta (null = não veio, ou o provedor não informa).
+    onRound?: (timing: { firstMs: number | null; totalMs: number }) => void
 }
 
 export interface RunTurnResult {

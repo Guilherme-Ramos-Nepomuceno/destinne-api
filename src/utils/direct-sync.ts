@@ -14,6 +14,13 @@ export interface DirectSyncRow {
     matchedManualTransactionId: string | null
     duplicateDecision: string | null
     matchedTransferCardId: string | null
+    matchedTransferMemberId: string | null
+}
+
+// Perguntas que a própria sincronização já sabe responder (externalId das linhas).
+export interface DirectSyncAnswers {
+    invoicePayments: Set<string>
+    pendingBills: Set<string>
 }
 
 // Mesma janela do pareamento de transferências entre contas.
@@ -33,7 +40,9 @@ function needsReview(row: DirectSyncRow, rows: DirectSyncRow[]): boolean {
     // Transferência para uma conta reconhecida: se a outra ponta também veio
     // da Pluggy, as duas entram juntas. Se não veio, a revisão cria a ponta
     // espelhada no outro cartão — entrando direto, o saldo de lá ficaria errado.
-    if (row.matchedTransferCardId && !hasCounterpart(row, rows)) return true
+    // Conta de outra pessoa da família está ligada ao banco dela: a outra ponta
+    // chega pela sincronização dela, não é criada aqui.
+    if (row.matchedTransferCardId && !row.matchedTransferMemberId && !hasCounterpart(row, rows)) return true
     return false
 }
 

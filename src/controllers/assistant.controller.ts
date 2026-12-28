@@ -121,6 +121,18 @@ export class AssistantChatController implements SseController {
 }
 
 @injectable()
+export class StopAssistantChatController implements Controller {
+    constructor(@inject(TOKENS.AssistantService) private service: IAssistantUseCase) { }
+
+    handle(request: HttpRequest) {
+        return handle(async () => {
+            await this.service.stopChat(base(request), request.userId!, request.params.id)
+            return noContent()
+        })
+    }
+}
+
+@injectable()
 export class ConfirmAssistantActionController implements Controller {
     constructor(@inject(TOKENS.AssistantService) private service: IAssistantUseCase) { }
 

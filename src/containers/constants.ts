@@ -259,6 +259,7 @@ export const TOKENS = {
     GetAssistantConversationController: 'GetAssistantConversationController',
     DeleteAssistantConversationController: 'DeleteAssistantConversationController',
     AssistantChatController: 'AssistantChatController',
+    StopAssistantChatController: 'StopAssistantChatController',
     ConfirmAssistantActionController: 'ConfirmAssistantActionController',
     RejectAssistantActionController: 'RejectAssistantActionController',
 

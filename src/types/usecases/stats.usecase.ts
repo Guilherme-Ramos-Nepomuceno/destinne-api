@@ -1,3 +1,4 @@
+import { IStatsRepository } from '../protocols/stats-repository.protocol'
 export interface MonthDataResponse {
     month: string
     income: number
@@ -52,6 +53,8 @@ export interface CardInvoiceResponse {
     pendingCount: number
 }
 
+export type StatsTransaction = Awaited<ReturnType<IStatsRepository['getTransactionsInPeriod']>>[number]
+
 export interface CategoryBreakdownResponse {
     // { categoryId: string | null, name, color, type, total, count } — lançamentos
     // sem categoria vêm agrupados num item com categoryId null ("Sem categoria"),
@@ -68,6 +71,9 @@ export interface CategoryAlertsResponse {
 }
 
 export interface IStatsUseCase {
+    // Lançamentos da conta entre duas datas (inclusive), com categoria e cartão,
+    // da mesma fonte dos totais do mês. Quem soma aplica `asSpending`.
+    getTransactionsBetween(userId: string, start: Date, end: Date): Promise<StatsTransaction[]>
     // `knownPersonalIds`: ids pessoais do casal já resolvidos (null = conta pessoal); omitido, o serviço resolve.
     getMonthData(userId: string, year: number, month: number, knownPersonalIds?: string[] | null): Promise<MonthDataResponse>
     getTotalBalance(userId: string, year: number, month: number): Promise<TotalBalanceResponse>

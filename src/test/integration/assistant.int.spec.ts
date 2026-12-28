@@ -43,7 +43,7 @@ async function setup(runner: TurnRunner) {
 async function send(service: AssistantService, userId: string, message: string, conversationId?: string) {
     const events: AssistantStreamEvent[] = []
     const session = await service.prepareChat(userId, userId, { message, conversationId })
-    await session.run((e) => events.push(e), new AbortController().signal)
+    await session.run((e) => events.push(e))
     return { events, conversationId: session.conversationId }
 }
 
@@ -53,7 +53,7 @@ describe('assistente (banco real)', () => {
         const { runner, seen } = scriptedRunner(async (args) => {
             if (args.userText.includes('registra')) {
                 const proposal = JSON.parse((await args.execute('criar_lancamento', {
-                    descricao: 'Feira do sábado', valor: 87.4, tipo: 'despesa', data: '2026-11-28', categoria_id: category,
+                    descricao: 'Feira do sábado', valor: 87.4, tipo: 'despesa', data: '2026-11-28', categoria: category,
                 })).content)
                 expect(proposal.status).toBe('aguardando_confirmacao')
                 return { text: 'Confirme no botão.' }
@@ -61,7 +61,7 @@ describe('assistente (banco real)', () => {
             const cats = JSON.parse((await args.execute('listar_categorias', {})).content)
             category = cats.find((c: any) => c.nome === 'Mercado').id
             const search = JSON.parse((await args.execute('buscar_lancamentos', { ano: 2026, mes: 11, texto: 'parcelada' })).content)
-            return { text: `Achei ${search.encontrados}, soma ${search.soma_despesas}` }
+            return { text: `Achei ${search.encontrados}, soma ${search.soma.despesas.total}` }
         })
         const { user, service } = await setup(runner)
 

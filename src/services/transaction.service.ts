@@ -11,6 +11,7 @@ import { getPlanPeriod, normalizeMonthStartDay } from '../utils/plan-period'
 import { ICategorizationUseCase, RuleSuggestion, RuleConflict } from '../types/usecases/categorization.usecase'
 import { TOKENS } from '../containers/constants'
 import { IRefundUseCase } from './refund.service'
+import { isInvoicePurchase, purchaseInvoiceMonth } from '../utils/invoice-purchases'
 import { AppError } from '../errors/AppError'
 import { normalizeMerchantKey } from '../utils/merchant-key'
 import { CategorizedBy, Transaction } from '@prisma/client'
@@ -321,53 +322,32 @@ export class TransactionService implements ITransactionUseCase {
         return { cancelledCount: result.count }
     }
 
+    // `month` é o mês da fatura (o do fechamento), não o da compra.
     async payFullInvoice(userId: string, cardId: string, month: string): Promise<{ paidCount: number }> {
-        const [year, monthNum] = month.split('-').map(Number)
-        const startDate = new Date(year, monthNum - 1, 1)
-        const endDate = new Date(year, monthNum, 0, 23, 59, 59, 999)
-
-        const transactions = await this.transactionRepository.findAll({
-            userId,
-            cardId,
-            status: 'PENDING',
-        })
-
-        const monthTransactions = transactions.filter((t: any) => {
-            const tDate = new Date(t.date).getTime()
-            return tDate >= startDate.getTime() && tDate <= endDate.getTime()
-        })
-
-        if (monthTransactions.length === 0) {
+        const purchases = await this.findPendingInvoicePurchases(userId, cardId, month)
+        if (purchases.length === 0) {
             throw new AppError('Nenhuma transação pendente encontrada para esta fatura', 400)
         }
 
-        const ids = monthTransactions.map((t: any) => t.id)
+        const ids = purchases.map((t) => t.id)
         await this.transactionRepository.updateMany(ids, { status: 'PAID' })
 
         return { paidCount: ids.length }
     }
 
+    // Só as compras no crédito DAQUELA fatura (ver utils/invoice-purchases).
+    private async findPendingInvoicePurchases(userId: string, cardId: string, month: string) {
+        const pending = await this.transactionRepository.findPendingWithInvoice(userId, cardId)
+        return pending.filter((t) => isInvoicePurchase(t) && purchaseInvoiceMonth(t) === month)
+    }
+
     async payPartialInvoice(userId: string, cardId: string, month: string, amount: number): Promise<{ paidCount: number }> {
         if (amount <= 0) throw new AppError('Valor deve ser maior que zero', 400)
 
-        const [year, monthNum] = month.split('-').map(Number)
-        const startDate = new Date(year, monthNum - 1, 1)
-        const endDate = new Date(year, monthNum, 0, 23, 59, 59, 999)
+        const purchases = (await this.findPendingInvoicePurchases(userId, cardId, month))
+            .sort((a, b) => a.date.getTime() - b.date.getTime())
 
-        const transactions = await this.transactionRepository.findAll({
-            userId,
-            cardId,
-            status: 'PENDING',
-        })
-
-        const monthTransactions = transactions
-            .filter((t: any) => {
-                const tDate = new Date(t.date).getTime()
-                return tDate >= startDate.getTime() && tDate <= endDate.getTime()
-            })
-            .sort((a: any, b: any) => new Date(a.date).getTime() - new Date(b.date).getTime())
-
-        const totalPending = monthTransactions.reduce((sum: number, t: any) => sum + Number(t.amount), 0)
+        const totalPending = purchases.reduce((sum, t) => sum + Number(t.amount), 0)
         if (amount > totalPending) {
             throw new AppError('Valor excede o total pendente da fatura', 400)
         }
@@ -375,7 +355,7 @@ export class TransactionService implements ITransactionUseCase {
         let remaining = amount
         const transactionsToPay: string[] = []
 
-        for (const transaction of monthTransactions) {
+        for (const transaction of purchases) {
             const tAmount = Number(transaction.amount)
             if (remaining >= tAmount) {
                 transactionsToPay.push(transaction.id)

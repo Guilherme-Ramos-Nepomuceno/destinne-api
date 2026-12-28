@@ -20,12 +20,16 @@ import { PROVIDERS, PROVIDER_IDS, isModelAllowed, keyHint } from '../assistant/p
 import { buildSystemPrompt, turnPreamble } from '../assistant/system-prompt'
 import { TITLE_SYSTEM, cleanTitle, fallbackTitle, shouldRetitle, titlePrompt } from '../assistant/conversation-title'
 import { createExecutor, toToolSpec } from '../assistant/tool-schema'
+import { trimHistory } from '../assistant/history-window'
+import { weekOf } from '../assistant/tools/format'
+import { TurnTiming } from '../assistant/turn-timing'
 import { RunnerFactory } from '../assistant/runner-factory'
 import { listModels as defaultListModels } from '../assistant/model-catalog'
 import {
     AiProviderId,
     AssistantProviderError,
     AssistantStreamEvent,
+    ExecuteTool,
     PendingActionView,
     RunTurnResult,
 } from '../assistant/types'
@@ -37,17 +41,26 @@ export type ListModelsFn = (provider: AiProviderId, apiKey: string) => Promise<s
 export const MAX_TOOL_ROUNDS = 8
 // Histórico grande demais fica caro em toda mensagem: pede uma conversa nova.
 export const MAX_HISTORY_CHARS = 400_000
+// O gravado guarda também as consultas que não vão mais para o provedor.
+export const MAX_STORED_CHARS = 2_000_000
 export const MAX_MESSAGE_CHARS = 4_000
 // Proposta velha não vale mais (os dados podem ter mudado).
 export const ACTION_TTL_MS = 24 * 60 * 60 * 1000
 
 // Conversas com uma resposta em andamento (o processo é um só; a trava
-// otimista no banco cobre o resto).
-const running = new Set<string>()
+// otimista no banco cobre o resto). Guarda a pergunta, para a tela que voltar
+// no meio mostrar o que está sendo respondido, e o que interrompe o provedor.
+const running = new Map<string, { message: string; abort: AbortController }>()
 
 function providerErrorToApp(error: AssistantProviderError): AppError {
     const status = error.code === 'INVALID_KEY' ? 400 : error.code === 'PROVIDER_RATE_LIMIT' ? 429 : 502
     return new AppError(error.message, status)
+}
+
+// O que a ação confirmada deixou para o assistente oferecer no próximo turno.
+function actionNote(action: AssistantAction): string | undefined {
+    const suggested = (action.result as { regra_sugerida?: unknown } | null)?.regra_sugerida
+    return action.status === 'CONFIRMED' && typeof suggested === 'string' ? `regra sugerida: ${suggested}` : undefined
 }
 
 function actionView(action: AssistantAction): PendingActionView {
@@ -132,6 +145,9 @@ export class AssistantService implements IAssistantUseCase {
     }
 
     async getConversation(baseUserId: string, accountId: string, id: string): Promise<ConversationDTO> {
+        // Antes de ler o banco: se a resposta terminar no meio desta leitura, a
+        // tela pergunta de novo em vez de achar que ela se perdeu.
+        const pendingMessage = running.get(id)?.message ?? null
         const conversation = await this.ownedConversation(baseUserId, accountId, id)
         const [actions, connection] = await Promise.all([this.repository.listActions(id), this.repository.findConnection(baseUserId)])
         return {
@@ -143,7 +159,15 @@ export class AssistantService implements IAssistantUseCase {
             transcript: conversation.transcript as unknown as TranscriptItem[],
             actions: actions.map(actionView),
             canContinue: connection?.provider === conversation.provider,
+            pendingMessage,
         }
+    }
+
+    // "Parar" da tela. Sem resposta em andamento não faz nada (ela pode ter
+    // acabado de terminar).
+    async stopChat(baseUserId: string, accountId: string, id: string): Promise<void> {
+        await this.ownedConversation(baseUserId, accountId, id)
+        running.get(id)?.abort.abort()
     }
 
     async deleteConversation(baseUserId: string, accountId: string, id: string): Promise<void> {
@@ -169,7 +193,8 @@ export class AssistantService implements IAssistantUseCase {
             if (conversation.provider !== connection.provider) {
                 throw new AppError('Essa conversa foi com outro provedor de IA. Comece uma conversa nova.', 409)
             }
-            if (JSON.stringify(conversation.messages).length > MAX_HISTORY_CHARS) {
+            const sent = this.historyToSend(conversation).messages
+            if (JSON.stringify(sent).length > MAX_HISTORY_CHARS || JSON.stringify(conversation.messages).length > MAX_STORED_CHARS) {
                 throw new AppError('Essa conversa ficou longa demais. Comece uma conversa nova para continuar.', 409)
             }
         } else {
@@ -184,13 +209,19 @@ export class AssistantService implements IAssistantUseCase {
         }
 
         if (running.has(conversation.id)) throw new AppError('Ainda estou respondendo a mensagem anterior', 409)
-        running.add(conversation.id)
-
         const apiKey = decryptWithKey(encryptionKey, connection.apiKeyCiphertext)
+        const abort = new AbortController()
+        running.set(conversation.id, { message, abort })
+
         return {
             conversationId: conversation.id,
-            run: (emit, signal) => this.runChat(conversation, connection, apiKey, baseUserId, message, emit, signal),
+            run: (emit) => this.runChat(conversation, connection, apiKey, baseUserId, message, emit, abort.signal),
         }
+    }
+
+    private historyToSend(conversation: AssistantConversation): { messages: unknown[]; trimmed: boolean } {
+        const messages = conversation.messages as unknown[]
+        return conversation.provider === 'GOOGLE' ? trimHistory(messages) : { messages, trimmed: false }
     }
 
     private async runChat(
@@ -204,6 +235,8 @@ export class AssistantService implements IAssistantUseCase {
     ): Promise<void> {
         // Conversa a resumir no título depois da resposta (fora da trava).
         let retitleFrom: TranscriptItem[] | null = null
+        const timing = new TurnTiming()
+        let outcome = 'erro'
         try {
             emit({ type: 'conversation', id: conversation.id, title: conversation.title })
 
@@ -214,17 +247,20 @@ export class AssistantService implements IAssistantUseCase {
             // confirmadas enquanto aquela resposta ainda chegava).
             const lastUser = [...transcript].reverse().find((item) => item.role === 'user')
             const resolved = lastUser ? await this.repository.listResolvedSince(conversation.id, new Date(lastUser.at)) : []
+            const history = this.historyToSend(conversation)
             const userText = `${turnPreamble({
                 today: todayInSaoPaulo(ctx.now),
                 currentPeriod: ctx.currentPeriod,
                 monthStartDay: ctx.monthStartDay,
-                resolvedActions: resolved.map((a) => ({ summary: a.summary, status: a.status })),
+                currentWeek: weekOf(ctx, todayInSaoPaulo(ctx.now)),
+                trimmed: history.trimmed,
+                resolvedActions: resolved.map((a) => ({ summary: a.summary, status: a.status, note: actionNote(a) })),
             })}\n\n${message}`
 
             const tools = this.toolbox.all()
             const toolLabels: string[] = []
             const actionIds: string[] = []
-            const execute = createExecutor(tools, ctx, {
+            const runTool = createExecutor(tools, ctx, {
                 onStart: (tool) => {
                     if (!toolLabels.includes(tool.label)) toolLabels.push(tool.label)
                     emit({ type: 'tool', name: tool.name, label: tool.label, status: 'start' })
@@ -244,19 +280,31 @@ export class AssistantService implements IAssistantUseCase {
                 },
             })
 
+            const execute: ExecuteTool = async (name, input) => {
+                const toolStartedAt = Date.now()
+                try {
+                    return await runTool(name, input)
+                } finally {
+                    // Nome que a IA inventou não vai pro log.
+                    timing.tool(this.toolbox.find(name) ? name : 'desconhecida', Date.now() - toolStartedAt)
+                }
+            }
+
+            timing.prepared(JSON.stringify(history.messages).length)
             let result: RunTurnResult
             try {
                 result = await this.runnerFor(conversation.provider).runTurn({
                     apiKey,
                     model: conversation.model,
                     systemPrompt: conversation.systemPrompt,
-                    history: conversation.messages as unknown[],
+                    history: history.messages,
                     userText,
                     tools: tools.map((tool) => toToolSpec(tool, { stripAdditionalProperties: conversation.provider === 'GOOGLE' })),
                     execute,
                     emit,
                     signal,
                     maxRounds: MAX_TOOL_ROUNDS,
+                    onRound: (round) => timing.round(round),
                 })
             } catch (error) {
                 if (error instanceof AssistantProviderError) {
@@ -284,8 +332,12 @@ export class AssistantService implements IAssistantUseCase {
                     at: now,
                 },
             ]
+            // Grava o histórico inteiro mais o que entrou agora, não o enxuto.
+            const nextMessages = history.trimmed
+                ? [...(conversation.messages as unknown[]), ...result.messages.slice(history.messages.length)]
+                : result.messages
             const saved = await this.repository.saveConversationTurn(conversation.id, conversation.version, {
-                messages: result.messages as Prisma.InputJsonValue,
+                messages: nextMessages as Prisma.InputJsonValue,
                 transcript: nextTranscript as unknown as Prisma.InputJsonValue,
                 ...(conversation.title ? {} : { title: fallbackTitle(message) }),
             })
@@ -293,6 +345,7 @@ export class AssistantService implements IAssistantUseCase {
                 emit({ type: 'error', code: 'CONVERSATION_BUSY', message: 'Outra mensagem foi enviada ao mesmo tempo. Abra a conversa de novo.' })
                 return
             }
+            outcome = result.stop
             emit({ type: 'done', stop: result.stop })
             if (shouldRetitle(nextTranscript.filter((item) => item.role === 'user').length)) retitleFrom = nextTranscript
         } catch (error) {
@@ -300,6 +353,7 @@ export class AssistantService implements IAssistantUseCase {
             emit({ type: 'error', code: 'INTERNAL', message: 'Algo deu errado. Tente de novo.' })
         } finally {
             running.delete(conversation.id)
+            console.log(timing.line(conversation.provider, conversation.model, outcome))
         }
 
         // Depois do "done" o app já libera o campo; o stream só fecha quando o

@@ -48,6 +48,8 @@ export interface TurnPreambleInput {
     today: Date
     currentPeriod: { year: number; month: number }
     monthStartDay: number
+    // As consultas antigas foram tiradas do histórico enviado.
+    trimmed?: boolean
     // Ações que a pessoa confirmou ou recusou desde a última mensagem.
     resolvedActions?: Array<{ summary: string; status: string }>
 }
@@ -58,6 +60,7 @@ export function turnPreamble(input: TurnPreambleInput): string {
         `hoje é ${WEEKDAYS[input.today.getDay()]}, ${br(input.today)}`,
         `mês financeiro atual: ${String(input.currentPeriod.month).padStart(2, '0')}/${input.currentPeriod.year} (${br(period.start)} a ${br(period.end)})`,
     ]
+    if (input.trimmed) parts.push('os dados das consultas antigas saíram desta conversa: se precisar de um deles, consulte de novo')
     const resolved = input.resolvedActions ?? []
     if (resolved.length > 0) {
         const labels: Record<string, string> = { CONFIRMED: 'confirmada', REJECTED: 'recusada', FAILED: 'falhou' }

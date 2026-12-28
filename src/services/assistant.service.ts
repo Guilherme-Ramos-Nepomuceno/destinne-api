@@ -20,6 +20,7 @@ import { PROVIDERS, PROVIDER_IDS, isModelAllowed, keyHint } from '../assistant/p
 import { buildSystemPrompt, turnPreamble } from '../assistant/system-prompt'
 import { TITLE_SYSTEM, cleanTitle, fallbackTitle, shouldRetitle, titlePrompt } from '../assistant/conversation-title'
 import { createExecutor, toToolSpec } from '../assistant/tool-schema'
+import { trimHistory } from '../assistant/history-window'
 import { TurnTiming } from '../assistant/turn-timing'
 import { RunnerFactory } from '../assistant/runner-factory'
 import { listModels as defaultListModels } from '../assistant/model-catalog'
@@ -39,6 +40,8 @@ export type ListModelsFn = (provider: AiProviderId, apiKey: string) => Promise<s
 export const MAX_TOOL_ROUNDS = 8
 // Histórico grande demais fica caro em toda mensagem: pede uma conversa nova.
 export const MAX_HISTORY_CHARS = 400_000
+// O gravado guarda também as consultas que não vão mais para o provedor.
+export const MAX_STORED_CHARS = 2_000_000
 export const MAX_MESSAGE_CHARS = 4_000
 // Proposta velha não vale mais (os dados podem ter mudado).
 export const ACTION_TTL_MS = 24 * 60 * 60 * 1000
@@ -183,7 +186,8 @@ export class AssistantService implements IAssistantUseCase {
             if (conversation.provider !== connection.provider) {
                 throw new AppError('Essa conversa foi com outro provedor de IA. Comece uma conversa nova.', 409)
             }
-            if (JSON.stringify(conversation.messages).length > MAX_HISTORY_CHARS) {
+            const sent = this.historyToSend(conversation).messages
+            if (JSON.stringify(sent).length > MAX_HISTORY_CHARS || JSON.stringify(conversation.messages).length > MAX_STORED_CHARS) {
                 throw new AppError('Essa conversa ficou longa demais. Comece uma conversa nova para continuar.', 409)
             }
         } else {
@@ -206,6 +210,11 @@ export class AssistantService implements IAssistantUseCase {
             conversationId: conversation.id,
             run: (emit) => this.runChat(conversation, connection, apiKey, baseUserId, message, emit, abort.signal),
         }
+    }
+
+    private historyToSend(conversation: AssistantConversation): { messages: unknown[]; trimmed: boolean } {
+        const messages = conversation.messages as unknown[]
+        return conversation.provider === 'GOOGLE' ? trimHistory(messages) : { messages, trimmed: false }
     }
 
     private async runChat(
@@ -231,10 +240,12 @@ export class AssistantService implements IAssistantUseCase {
             // confirmadas enquanto aquela resposta ainda chegava).
             const lastUser = [...transcript].reverse().find((item) => item.role === 'user')
             const resolved = lastUser ? await this.repository.listResolvedSince(conversation.id, new Date(lastUser.at)) : []
+            const history = this.historyToSend(conversation)
             const userText = `${turnPreamble({
                 today: todayInSaoPaulo(ctx.now),
                 currentPeriod: ctx.currentPeriod,
                 monthStartDay: ctx.monthStartDay,
+                trimmed: history.trimmed,
                 resolvedActions: resolved.map((a) => ({ summary: a.summary, status: a.status })),
             })}\n\n${message}`
 
@@ -271,14 +282,14 @@ export class AssistantService implements IAssistantUseCase {
                 }
             }
 
-            timing.prepared(JSON.stringify(conversation.messages).length)
+            timing.prepared(JSON.stringify(history.messages).length)
             let result: RunTurnResult
             try {
                 result = await this.runnerFor(conversation.provider).runTurn({
                     apiKey,
                     model: conversation.model,
                     systemPrompt: conversation.systemPrompt,
-                    history: conversation.messages as unknown[],
+                    history: history.messages,
                     userText,
                     tools: tools.map((tool) => toToolSpec(tool, { stripAdditionalProperties: conversation.provider === 'GOOGLE' })),
                     execute,
@@ -313,8 +324,12 @@ export class AssistantService implements IAssistantUseCase {
                     at: now,
                 },
             ]
+            // Grava o histórico inteiro mais o que entrou agora, não o enxuto.
+            const nextMessages = history.trimmed
+                ? [...(conversation.messages as unknown[]), ...result.messages.slice(history.messages.length)]
+                : result.messages
             const saved = await this.repository.saveConversationTurn(conversation.id, conversation.version, {
-                messages: result.messages as Prisma.InputJsonValue,
+                messages: nextMessages as Prisma.InputJsonValue,
                 transcript: nextTranscript as unknown as Prisma.InputJsonValue,
                 ...(conversation.title ? {} : { title: fallbackTitle(message) }),
             })

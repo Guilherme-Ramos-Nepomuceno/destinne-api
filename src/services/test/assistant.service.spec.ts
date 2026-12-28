@@ -288,6 +288,29 @@ describe('AssistantService', () => {
             await sut.stopChat('user-1', 'acc-1', 'conv-1')
         })
 
+        it('Gemini com histórico grande: envia o enxuto, grava o inteiro e avisa o modelo', async () => {
+            const turn = (n: number) => [
+                { role: 'user', content: `p${n}` },
+                { role: 'assistant', content: null, tool_calls: [{ id: `c${n}` }] },
+                { role: 'tool', tool_call_id: `c${n}`, content: 'd'.repeat(150_000) },
+                { role: 'assistant', content: `r${n}` },
+            ]
+            // Gravado acima do limite por envio, mas o enviado cabe.
+            const stored = [...turn(1), ...turn(2), ...turn(3), { role: 'user', content: 'p4' }, { role: 'assistant', content: 'r4' }]
+            repo.findConnection.mockResolvedValue(connectionRow({ provider: 'GOOGLE' }))
+            repo.findConversation.mockResolvedValue(conversationRow({ provider: 'GOOGLE', messages: stored }))
+            const fresh = [{ role: 'user', content: 'nova' }, { role: 'assistant', content: 'ok' }]
+            runner.runTurn.mockImplementation(async (args: RunTurnArgs) => ({ messages: [...args.history, ...fresh], text: 'ok', stop: 'end' }))
+
+            const session = await sut.prepareChat('user-1', 'acc-1', { conversationId: 'conv-1', message: 'nova' })
+            await session.run(() => { })
+
+            const args = runner.runTurn.mock.calls[0][0]
+            expect(args.history.slice(0, 4)).toEqual([{ role: 'user', content: 'p1' }, { role: 'assistant', content: 'r1' }, { role: 'user', content: 'p2' }, { role: 'assistant', content: 'r2' }])
+            expect(args.userText).toContain('consulte de novo')
+            expect(repo.saveConversationTurn.mock.calls[0][2].messages).toEqual([...stored, ...fresh])
+        })
+
         it('loga onde foi o tempo, sem a pergunta nem a resposta', async () => {
             const log = vi.spyOn(console, 'log').mockImplementation(() => { })
             repo.findConnection.mockResolvedValue(connectionRow())

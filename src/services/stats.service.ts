@@ -51,6 +51,16 @@ export class StatsService implements IStatsUseCase {
         return getPlanPeriod(year, month, resolved?.monthStartDay ?? 1)
     }
 
+    private fetchBetween(userId: string, personalIds: string[] | null, start: Date, end: Date) {
+        return personalIds
+            ? this.statsRepository.getTransactionsInPeriodForCouple(userId, personalIds, start, end)
+            : this.statsRepository.getTransactionsInPeriod(userId, start, end)
+    }
+
+    async getTransactionsBetween(userId: string, start: Date, end: Date) {
+        return this.fetchBetween(userId, await this.getPersonalSiblingIds(userId), start, end)
+    }
+
     // `personalIds` pode vir pronto (getTotalBalance já resolveu) — evita buscar
     // usuário e família duas vezes na mesma requisição.
     private async getPeriodTransactions(
@@ -66,9 +76,7 @@ export class StatsService implements IStatsUseCase {
             this.resolvePeriod(userId, year, month, settings),
             knownPersonalIds !== undefined ? knownPersonalIds : this.getPersonalSiblingIds(userId),
         ])
-        const transactions = personalIds
-            ? await this.statsRepository.getTransactionsInPeriodForCouple(userId, personalIds, period.start, period.end)
-            : await this.statsRepository.getTransactionsInPeriod(userId, period.start, period.end)
+        const transactions = await this.fetchBetween(userId, personalIds, period.start, period.end)
         // Estorno vira gasto negativo na categoria da compra (asSpending): reduz
         // a despesa do mês e o gasto da categoria em vez de contar como receita.
         return { transactions: transactions.map(asSpending), personalIds }

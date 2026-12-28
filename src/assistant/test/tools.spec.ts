@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { buildReadTools, ReadToolServices } from '../tools/read-tools'
 import { buildWriteTools, WriteToolServices } from '../tools/write-tools'
-import { monthsEndingAt, normalizeText, resolvePeriod } from '../tools/format'
+import { isoDate, monthsEndingAt, normalizeText, RangeInput, resolvePeriod, resolveRange } from '../tools/format'
 import { ReadTool, ToolContext, WriteTool } from '../types'
 
 const ctx: ToolContext = {
@@ -9,6 +9,7 @@ const ctx: ToolContext = {
     baseUserId: 'user-1',
     now: new Date(2026, 10, 30, 10),
     monthStartDay: 1,
+    firstDayOfWeek: 0,
     currentPeriod: { year: 2026, month: 11 },
 }
 
@@ -32,7 +33,9 @@ const tx = (id: string, over: Record<string, unknown> = {}) => ({
     status: 'PAID',
     date: new Date(2026, 10, 10, 12),
     categoryId: 'cat-merc',
+    category: categories[0],
     cardId: null,
+    card: null,
     installments: null,
     currentInstallment: null,
     ...over,
@@ -58,6 +61,49 @@ describe('format', () => {
     })
 })
 
+describe('resolveRange', () => {
+    // Quarta, 16/12/2026.
+    const wed: ToolContext = { ...ctx, now: new Date('2026-12-16T15:00:00.000Z'), currentPeriod: { year: 2026, month: 12 } }
+    const days = (input: RangeInput, c = wed) => {
+        const range = resolveRange(c, input)
+        return [isoDate(range.start), isoDate(range.end)]
+    }
+
+    it('cada nome vira as datas certas', () => {
+        expect(days({ periodo: 'hoje' })).toEqual(['2026-12-16', '2026-12-16'])
+        expect(days({ periodo: 'ontem' })).toEqual(['2026-12-15', '2026-12-15'])
+        expect(days({ periodo: 'esta_semana' })).toEqual(['2026-12-13', '2026-12-19'])
+        expect(days({ periodo: 'semana_passada' })).toEqual(['2026-12-06', '2026-12-12'])
+        expect(days({ periodo: 'ultimos_7_dias' })).toEqual(['2026-12-10', '2026-12-16'])
+        expect(days({ periodo: 'ultimos_30_dias' })).toEqual(['2026-11-17', '2026-12-16'])
+        expect(days({ periodo: 'mes_passado' })).toEqual(['2026-11-01', '2026-11-30'])
+        expect(days({ periodo: 'este_ano' })).toEqual(['2026-01-01', '2026-12-31'])
+        expect(days({})).toEqual(['2026-12-01', '2026-12-31'])
+    })
+
+    it('respeita o início da semana e do mês da pessoa', () => {
+        expect(days({ periodo: 'esta_semana' }, { ...wed, firstDayOfWeek: 1 })).toEqual(['2026-12-14', '2026-12-20'])
+        expect(days({ periodo: 'este_mes' }, { ...wed, monthStartDay: 5 })).toEqual(['2026-12-05', '2027-01-04'])
+    })
+
+    it('intervalo exato inclui os dois dias; meses voltam no tempo', () => {
+        expect(days({ data_inicio: '2026-12-03', data_fim: '2026-12-09' })).toEqual(['2026-12-03', '2026-12-09'])
+        expect(days({ data_inicio: '2026-12-10' })).toEqual(['2026-12-10', '2026-12-16'])
+        expect(days({ mes: 10 })).toEqual(['2026-10-01', '2026-10-31'])
+        expect(days({ quantidade_de_meses: 3 })).toEqual(['2026-10-01', '2026-12-31'])
+        // Em janeiro, "dezembro" é o que passou.
+        expect(resolvePeriod({ ...wed, currentPeriod: { year: 2027, month: 1 } }, { mes: 12 })).toEqual({ year: 2026, month: 12 })
+    })
+
+    it('pedido ambíguo ou impossível dá erro em vez de cair no mês', () => {
+        expect(() => days({ periodo: 'hoje', mes: 3 })).toThrow(/um jeito só/)
+        expect(() => days({ data_fim: '2026-12-09' })).toThrow(/Falta data_inicio/)
+        expect(() => days({ data_inicio: '2026-02-30', data_fim: '2026-03-01' })).toThrow(/inválida/)
+        expect(() => days({ data_inicio: '2026-12-09', data_fim: '2026-12-03' })).toThrow(/depois/)
+        expect(() => days({ ano: 2025 })).toThrow(/mês/)
+    })
+})
+
 describe('tools de leitura', () => {
     let services: ReadToolServices
     let tools: Map<string, ReadTool>
@@ -65,6 +111,7 @@ describe('tools de leitura', () => {
     beforeEach(() => {
         services = {
             stats: {
+                getTransactionsBetween: vi.fn(),
                 getMonthData: vi.fn().mockResolvedValue({
                     month: '2026-11', income: 5000, expense: 3210.456, balance: 1789.544, transactionCount: 42,
                     pendingInvoiceTotal: 800, pendingInvoiceByCard: [{ cardId: 'card-nu', name: 'Nubank', bankName: 'nubank', total: 800 }],
@@ -78,7 +125,6 @@ describe('tools de leitura', () => {
                     spendingGoal: 0,
                 }),
             },
-            transactions: { findAll: vi.fn() },
             categories: { findAll: vi.fn().mockResolvedValue(categories) },
             cards: { findAll: vi.fn().mockResolvedValue(cards) },
             plans: { getPlan: vi.fn(), getWeek: vi.fn() },
@@ -110,33 +156,72 @@ describe('tools de leitura', () => {
     })
 
     it('buscar_lancamentos filtra por texto sem acento, soma tudo e limita a lista', async () => {
-        ;(services.transactions.findAll as any).mockImplementation(async (_acc: string, filters: any) =>
-            filters.month === '2026-11'
-                ? [
-                    tx('a', { description: 'PADARIA SÃO JOÃO', amount: 12.5, date: new Date(2026, 10, 3, 12) }),
-                    tx('b', { description: 'Padaria Central', amount: 7.5, date: new Date(2026, 10, 20, 12), cardId: 'card-nu' }),
-                    tx('c', { description: 'Mercado', amount: 300 }),
-                    tx('d', { description: 'Padaria cancelada', status: 'CANCELLED', amount: 99 }),
-                ]
-                : [tx('e', { description: 'padaria antiga', amount: 5, date: new Date(2026, 9, 2, 12) })],
-        )
-
+        ;(services.stats.getTransactionsBetween as any).mockResolvedValue([
+            tx('a', { description: 'PADARIA SÃO JOÃO', amount: 12.5, date: new Date(2026, 10, 3, 12) }),
+            tx('b', { description: 'Padaria Central', amount: 7.5, date: new Date(2026, 10, 20, 12), card: cards[0], cardId: 'card-nu' }),
+            tx('c', { description: 'Mercado', amount: 300 }),
+            tx('d', { description: 'Padaria cancelada', status: 'CANCELLED', amount: 99 }),
+            tx('e', { description: 'padaria antiga', amount: 5, date: new Date(2026, 9, 2, 12) }),
+        ])
         const result: any = await tools.get('buscar_lancamentos')!.run(ctx, { texto: 'padaria', quantidade_de_meses: 2, limite: 2 })
 
-        expect(services.transactions.findAll).toHaveBeenCalledTimes(2)
-        expect((services.transactions.findAll as any).mock.calls[0][1]).toMatchObject({ month: '2026-10', compact: true })
-        expect(result.periodo).toBe('2026-10 a 2026-11')
-        expect(result.encontrados).toBe(3)
-        expect(result.soma_despesas).toBe(25)
-        expect(result.mostrando).toBe(2)
+        expect(services.stats.getTransactionsBetween).toHaveBeenCalledWith('acc-1', new Date(2026, 9, 1), new Date(2026, 10, 30, 23, 59, 59, 999))
+        expect(result).toMatchObject({ encontrados: 3, mostrando: 2, soma: { despesas: { total: 25 } } })
         expect(result.lancamentos.map((l: any) => l.id)).toEqual(['b', 'a'])
         expect(result.lancamentos[0]).toMatchObject({ cartao: 'Nubank', categoria: 'Mercado', status: 'pago' })
+        expect(result.lancamentos[1]).not.toHaveProperty('cartao')
+
+        const biggest: any = await tools.get('buscar_lancamentos')!.run(ctx, { ordenar_por: 'maiores', limite: 1 })
+        expect(biggest.lancamentos[0].id).toBe('c')
     })
 
-    it('buscar_lancamentos repassa tipo e status para o service', async () => {
-        ;(services.transactions.findAll as any).mockResolvedValue([])
-        await tools.get('buscar_lancamentos')!.run(ctx, { tipo: 'receita', status: 'pendente', categoria_id: 'cat-sal' })
-        expect((services.transactions.findAll as any).mock.calls[0][1]).toMatchObject({ type: 'INCOME', status: 'PENDING', categoryId: 'cat-sal' })
+    describe('somar_lancamentos', () => {
+        const refund = { id: 'cat-est', name: 'Estorno', type: 'INCOME', isRefund: true }
+        const invoicePayment = { id: 'cat-fat', name: 'Pagamento de fatura', type: 'EXPENSE', excludedFromTotals: true }
+        const run = (input: any) => tools.get('somar_lancamentos')!.run(ctx, input) as Promise<any>
+
+        beforeEach(() => {
+            ;(services.stats.getTransactionsBetween as any).mockResolvedValue([
+                tx('a', { amount: 100 }),
+                tx('b', { amount: 40, status: 'PENDING', card: cards[0], cardId: 'card-nu', date: new Date(2026, 10, 12, 12) }),
+                tx('c', { amount: 30, type: 'INCOME', categoryId: 'cat-est', category: refund, refundCategoryId: 'cat-merc', refundCategory: categories[0] }),
+                tx('d', { amount: 500, categoryId: 'cat-fat', category: invoicePayment }),
+                tx('e', { amount: 5000, type: 'INCOME', categoryId: 'cat-sal', category: categories[1] }),
+                tx('f', { amount: 9, categoryId: null, category: null }),
+                tx('g', { amount: 77, status: 'CANCELLED' }),
+            ])
+        })
+
+        it('soma como as telas: estorno desconta, fatura fica fora, pendente separado', async () => {
+            const result = await run({})
+            expect(result.despesas).toEqual({ total: 119, pago: 79, pendente: 40, quantidade: 4 })
+            expect(result.receitas).toMatchObject({ total: 5000, pendente: 0 })
+            expect(result.fora_da_soma).toMatchObject({ quantidade: 1, total: 500 })
+            expect(result).not.toHaveProperty('lancamentos')
+        })
+
+        it('os grupos fecham com o total', async () => {
+            const result = await run({ tipo: 'despesa', agrupar_por: 'categoria' })
+            expect(result.grupos).toEqual([
+                { categoria: 'Mercado', despesas: 110, receitas: 0, quantidade: 3 },
+                { categoria: 'Sem categoria', despesas: 9, receitas: 0, quantidade: 1 },
+            ])
+            const byDay = await run({ agrupar_por: 'dia' })
+            expect(byDay.grupos.map((g: any) => g.dia)).toEqual(['2026-11-10', '2026-11-12'])
+        })
+
+        it('categoria e cartão pelo nome; nome errado volta com as opções', async () => {
+            expect((await run({ categoria: 'mercado' })).despesas.total).toBe(110)
+            expect((await run({ categoria: 'sem categoria' })).despesas.total).toBe(9)
+            expect((await run({ cartao: 'nubank' })).despesas.total).toBe(40)
+            await expect(run({ categoria: 'Viagem' })).rejects.toThrow(/Não achei a categoria "Viagem".*Mercado, Salário/)
+        })
+
+        it('parâmetro que não existe é recusado, não ignorado', () => {
+            const { input } = tools.get('somar_lancamentos')!
+            expect(input.safeParse({ semana: 2 }).success).toBe(false)
+            expect(input.safeParse({ periodo: 'esta_semana', agrupar_por: 'dia' }).success).toBe(true)
+        })
     })
 
     it('plano_do_mes recusa mês além do próximo', async () => {

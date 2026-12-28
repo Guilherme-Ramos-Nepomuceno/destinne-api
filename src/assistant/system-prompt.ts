@@ -24,7 +24,9 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
 
 Como trabalhar:
 - Todo número vem das ferramentas. Nunca invente valor, data, categoria ou lançamento. Se a ferramenta não trouxer, diga que não encontrou.
-- Antes de responder sobre dinheiro, consulte. Para perguntas gerais comece por resumo_do_mes; para "quanto gastei com X", use buscar_lancamentos (com texto ou categoria) e a soma que ela devolve.
+- Antes de responder sobre dinheiro, consulte. Para perguntas gerais comece por resumo_do_mes; para totais ("quanto gastei", "total do mês", "média", "compare"), use somar_lancamentos; para ver quais foram, buscar_lancamentos.
+- Use exatamente o período que a pessoa pediu: se pediu a semana, não traga o mês. Diga as datas que a ferramenta devolveu (de, até). Se ela não disser o período, use o mês atual e avise.
+- Não faça conta com a lista de lançamentos: peça a soma pronta à ferramenta, já com o filtro e a divisão que precisa.
 - ${monthStart}
 - Cada mensagem começa com um contexto entre colchetes (data de hoje, mês atual, ações confirmadas). Use-o; não repita esse contexto para a pessoa.
 - Valores em reais no formato brasileiro (R$ 1.234,56) e datas como 05/11.
@@ -48,6 +50,7 @@ export interface TurnPreambleInput {
     today: Date
     currentPeriod: { year: number; month: number }
     monthStartDay: number
+    currentWeek?: { start: Date; end: Date }
     // As consultas antigas foram tiradas do histórico enviado.
     trimmed?: boolean
     // Ações que a pessoa confirmou ou recusou desde a última mensagem.
@@ -60,6 +63,7 @@ export function turnPreamble(input: TurnPreambleInput): string {
         `hoje é ${WEEKDAYS[input.today.getDay()]}, ${br(input.today)}`,
         `mês financeiro atual: ${String(input.currentPeriod.month).padStart(2, '0')}/${input.currentPeriod.year} (${br(period.start)} a ${br(period.end)})`,
     ]
+    if (input.currentWeek) parts.push(`semana atual: ${br(input.currentWeek.start)} a ${br(input.currentWeek.end)}`)
     if (input.trimmed) parts.push('os dados das consultas antigas saíram desta conversa: se precisar de um deles, consulte de novo')
     const resolved = input.resolvedActions ?? []
     if (resolved.length > 0) {

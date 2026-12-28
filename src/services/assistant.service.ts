@@ -21,6 +21,7 @@ import { buildSystemPrompt, turnPreamble } from '../assistant/system-prompt'
 import { TITLE_SYSTEM, cleanTitle, fallbackTitle, shouldRetitle, titlePrompt } from '../assistant/conversation-title'
 import { createExecutor, toToolSpec } from '../assistant/tool-schema'
 import { trimHistory } from '../assistant/history-window'
+import { weekOf } from '../assistant/tools/format'
 import { TurnTiming } from '../assistant/turn-timing'
 import { RunnerFactory } from '../assistant/runner-factory'
 import { listModels as defaultListModels } from '../assistant/model-catalog'
@@ -245,6 +246,7 @@ export class AssistantService implements IAssistantUseCase {
                 today: todayInSaoPaulo(ctx.now),
                 currentPeriod: ctx.currentPeriod,
                 monthStartDay: ctx.monthStartDay,
+                currentWeek: weekOf(ctx, todayInSaoPaulo(ctx.now)),
                 trimmed: history.trimmed,
                 resolvedActions: resolved.map((a) => ({ summary: a.summary, status: a.status })),
             })}\n\n${message}`

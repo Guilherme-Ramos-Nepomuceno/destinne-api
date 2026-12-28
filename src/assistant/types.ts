@@ -12,6 +12,8 @@ export interface ToolContext {
     baseUserId: string
     now: Date
     monthStartDay: number
+    // 0 = domingo (Setting.firstDayOfWeek).
+    firstDayOfWeek: number
     // Mês financeiro de hoje (respeita o dia de início do mês da conta).
     currentPeriod: { year: number; month: number }
 }

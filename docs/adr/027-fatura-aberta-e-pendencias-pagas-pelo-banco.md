@@ -25,7 +25,7 @@
 - `GET /cards` devolve `openInvoice` em cada cartão de crédito: ano/mês, fechamento, vencimento, `total`, `registered`, `awaitingReview` e `manualExcluded`.
 - Em cartão ligado ao banco, o total da fatura soma o que tem `externalId` mais a fila de revisão do ciclo. Lançamento manual fica fora do total e é informado à parte. A mesma regra vale para o "registrado" das faturas fechadas pelo banco.
 - Na tela de Cartões, cada cartão mostra a sua fatura aberta. O topo mostra "A pagar nos cartões", a soma de todas elas. A barra continua sendo o limite em uso do banco.
-- O link do cartão abre `/invoices?card=…&month=AAAA-MM`. Ao sair da tela de faturas, o mês do app volta ao que estava.
+- O link do cartão abre `/invoices?card=…&month=AAAA-MM`. Ao sair da tela de faturas, o mês do app volta ao que estava, a não ser que o mês tenha virado com a tela aberta.
 
 ### Baixa das compras da fatura
 
@@ -49,7 +49,10 @@
 Ligada, ela responde sozinha as perguntas da revisão que não têm dúvida. O resto continua perguntando. A regra fica em `utils/direct-sync.ts`.
 
 - **Conta pendente**: mesma conta, valor exato, até 5 dias do vencimento, uma única pendência possível e um único lançamento do banco com esse valor.
-- **Pagamento de fatura**: valor igual ao de uma única fatura fechada, ou destino identificado como o próprio cartão, ou texto de pagamento de cartão com a entrada do mesmo valor visível no cartão. Só a palavra "fatura" não basta, porque também aparece em conta de consumo.
+- **Pagamento de fatura**, em um destes casos:
+  - o destino é a conta do próprio cartão, achada pelo número. Só pelo CPF não basta: pode ser outra conta da mesma pessoa;
+  - a entrada do mesmo valor aparece no cartão, e só uma saída combina com ela. A palavra "fatura" sozinha não basta, porque também aparece em conta de consumo;
+  - o valor é o de uma única fatura fechada, sem pagamento registrado, e nada mais explica a saída: nenhuma outra saída do mesmo valor, nenhuma conta pendente que combine, nenhuma transferência reconhecida.
 - **Transferência com alguém da família**: entra só o lado da pessoa. A conta reconhecida está ligada ao banco do outro, então o lado dele chega pela sincronização dele.
 - O "não" que a pessoa já deu nunca é trocado.
 

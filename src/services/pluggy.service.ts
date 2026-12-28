@@ -29,7 +29,7 @@ import {
 } from '../types/usecases/pluggy.usecase'
 import { INVOICE_PAYMENT_CATEGORY_NAME } from '../utils/system-categories'
 import { isInvoicePurchase, purchaseInvoiceMonth } from '../utils/invoice-purchases'
-import { BankInvoiceForPayment, CardPayment, findInvoicePaidBy, invoiceDueAt, isSameCardPayment } from '../utils/bank-invoice-payment'
+import { BankInvoiceForPayment, CardPayment, couldPayInvoice, findInvoicePaidBy, invoiceDueAt, invoicePaymentWindow, invoiceRef, isSameCardPayment } from '../utils/bank-invoice-payment'
 import { DirectSyncAnswers, directSyncConfirmableIds } from '../utils/direct-sync'
 import { ISettingRepository } from '../types/protocols/setting-repository.protocol'
 import { IPluggyBankSyncUseCase } from '../types/usecases/pluggy-bank-sync.usecase'
@@ -147,7 +147,13 @@ type TransferMatch = {
     // pra essa conta é pagamento de fatura desse cartão, não uma transferência
     // comum entre contas correntes.
     isInvoiceSide: boolean
+    // Achado pelo número da conta. Só pelo CPF, o destino pode ser outra conta
+    // da mesma pessoa, que não está ligada ao app.
+    byAccountNumber: boolean
 }
+
+// Saída que parece pagar uma fatura. `sameTotal`: a fatura com esse mesmo valor.
+type LikelyInvoicePayment = CardPayment & { externalId: string; sameTotal?: BankInvoiceForPayment }
 
 // Registro de identidade: mapa de CPF/CNPJ e de número de conta (só dígitos)
 // -> TODAS as contas já mapeadas donas daquele documento/número (lista, não
@@ -237,7 +243,8 @@ function matchTransferCounterpart(
     // Conta é mais específica que CPF — um CPF pode bater em VÁRIAS contas
     // mapeadas ao mesmo tempo (mesma pessoa, contas diferentes), então só
     // prioriza CPF quando não tem número de conta pra desambiguar.
-    const candidates = (account ? registry.byAccount.get(account) : undefined) ?? (doc ? registry.byDoc.get(doc) : undefined) ?? []
+    const byAccount = account ? registry.byAccount.get(account) : undefined
+    const candidates = byAccount ?? (doc ? registry.byDoc.get(doc) : undefined) ?? []
     const others = candidates.filter((entry) => !(entry.cardId === ownCardId && entry.paymentMethod === ownPaymentMethod))
     // Nenhuma candidata, ou mais de uma (CPF ambíguo entre contas próprias
     // sem número de conta pra desempatar) — não arrisca um palpite errado.
@@ -247,6 +254,7 @@ function matchTransferCounterpart(
         cardId: entry.cardId,
         memberUserId: entry.userId !== userId ? entry.userId : undefined,
         isInvoiceSide: entry.paymentMethod === 'CREDIT',
+        byAccountNumber: !!byAccount,
     }
 }
 
@@ -922,8 +930,10 @@ export class PluggyService implements IPluggyUseCase {
         let created = 0
         let skipped = 0
         const answers: DirectSyncAnswers = { invoicePayments: new Set(), pendingBills: new Set() }
-        // Pagamentos reconhecidos só pelo texto e entradas vistas no cartão.
-        const describedPayments: Array<CardPayment & { externalId: string }> = []
+        // Prováveis pagamentos de fatura, conferidos no fim com tudo à vista:
+        // as entradas vistas nos cartões e as outras saídas das contas.
+        const likelyPayments: LikelyInvoicePayment[] = []
+        const outflows: Array<{ externalId: string; amount: number; date: Date }> = []
         const cardPayments: CardPayment[] = []
 
         // Calculado uma vez por sync (não por transação) — todo o lote é
@@ -1014,6 +1024,9 @@ export class PluggyService implements IPluggyUseCase {
                     cardId: mapping.cardId,
                 })
                 const batchPayments = transactions.map(toPayment)
+                if (mapping.paymentMethod !== 'CREDIT') {
+                    outflows.push(...batchPayments.filter((p) => p.type === 'EXPENSE').map((p) => ({ externalId: p.id, amount: p.amount, date: p.date })))
+                }
 
                 for (const [index, t] of toProcess.entries()) {
                   try {
@@ -1128,7 +1141,15 @@ export class PluggyService implements IPluggyUseCase {
                     // Se a pessoa já lançou esse pagamento à mão, continua perguntando.
                     if (bankInvoice && !manualMatch) {
                         if (bankInvoice.certain) answers.invoicePayments.add(t.id)
-                        else describedPayments.push({ externalId: t.id, cardId: bankInvoice.cardId, amount: Math.abs(amount), date: new Date(t.date) })
+                        else
+                            likelyPayments.push({
+                                externalId: t.id,
+                                cardId: bankInvoice.cardId,
+                                amount: Math.abs(amount),
+                                date: new Date(t.date),
+                                // Conta pendente com esse valor: pode ser ela.
+                                sameTotal: findBestPendingForPayment(toPayment(t), pendingBills) ? undefined : bankInvoice.sameTotal,
+                            })
                     }
 
                     // "Isso é o pagamento de uma conta das pendências?" — só na
@@ -1229,8 +1250,8 @@ export class PluggyService implements IPluggyUseCase {
             await this.pluggyRepository.updateItemLastSyncedAt(item.id, new Date())
         }
 
-        for (const payment of describedPayments) {
-            if (cardPayments.some((p) => isSameCardPayment(p, payment))) answers.invoicePayments.add(payment.externalId)
+        for (const payment of likelyPayments) {
+            if (await this.isCertainInvoicePayment(userId, payment, likelyPayments, cardPayments, outflows)) answers.invoicePayments.add(payment.externalId)
         }
 
         await this.autoCategorizeUnmatchedTransferPairs(userId)
@@ -1251,9 +1272,33 @@ export class PluggyService implements IPluggyUseCase {
         }
     }
 
-    // Sem dúvida (`certain`): valor igual ao de uma fatura fechada ou destino que
-    // é o próprio cartão. Só pelo texto não basta ("fatura" também é a de luz):
-    // precisa a entrada do mesmo valor aparecer no cartão.
+    // Um provável pagamento é certo quando a entrada do mesmo valor aparece no
+    // cartão, ou quando é a única saída que pode ter pagado uma fatura ainda sem
+    // pagamento. Duas saídas disputando a mesma entrada ou fatura: a pessoa decide.
+    private async isCertainInvoicePayment(
+        userId: string,
+        payment: LikelyInvoicePayment,
+        likelyPayments: LikelyInvoicePayment[],
+        cardPayments: CardPayment[],
+        outflows: Array<{ externalId: string; amount: number; date: Date }>,
+    ): Promise<boolean> {
+        const entry = cardPayments.find((p) => isSameCardPayment(p, payment))
+        if (entry) return likelyPayments.filter((p) => isSameCardPayment(entry, p)).length === 1
+
+        const invoice = payment.sameTotal
+        if (!invoice || outflows.some((o) => o.externalId !== payment.externalId && couldPayInvoice(o.amount, o.date, invoice))) return false
+        const { from, to } = invoicePaymentWindow(invoice)
+        try {
+            return !(await this.bankSyncService!.hasInvoicePayment(userId, invoice.total, from, to))
+        } catch (error: any) {
+            console.error('[pluggy.sync] falha conferindo o pagamento da fatura:', error?.message ?? error)
+            return false
+        }
+    }
+
+    // A fatura que esta saída parece pagar. Só é certo daqui (`certain`) quando o
+    // destino é a conta do próprio cartão. Valor igual, CPF ou a palavra "fatura"
+    // (que também é a de luz) dependem do resto: ver isCertainInvoicePayment.
     private matchBankInvoice(
         t: any,
         amount: number,
@@ -1261,14 +1306,16 @@ export class PluggyService implements IPluggyUseCase {
         transferMatch: TransferMatch | undefined,
         itemMappings: Array<{ cardId: string; paymentMethod: string | null }>,
         bankInvoices: BankInvoiceForPayment[],
-    ) {
+    ): { cardId: string; month: string; certain: boolean; sameTotal?: BankInvoiceForPayment } | undefined {
+        // Foi para uma conta reconhecida, minha ou da família: é transferência.
+        if (transferMatch && !transferMatch.isInvoiceSide) return undefined
         const date = new Date(t.date)
-        const exact = findInvoicePaidBy(amount, date, bankInvoices)
-        if (exact) return { ...exact, certain: true }
-        if (transferMatch?.isInvoiceSide) {
-            const due = invoiceDueAt(transferMatch.cardId, date, bankInvoices)
-            return due && { ...due, certain: true }
+        const sameTotal = findInvoicePaidBy(amount, date, bankInvoices)
+        if (transferMatch) {
+            const due = sameTotal?.cardId === transferMatch.cardId ? invoiceRef(sameTotal) : invoiceDueAt(transferMatch.cardId, date, bankInvoices)
+            return due && { ...due, certain: transferMatch.byAccountNumber, sameTotal: sameTotal?.cardId === transferMatch.cardId ? sameTotal : undefined }
         }
+        if (sameTotal) return { ...invoiceRef(sameTotal), certain: false, sameTotal }
         const sameCardHasCredit = itemMappings.some((m) => m.cardId === mapping.cardId && m.paymentMethod === 'CREDIT')
         if (mapping.paymentMethod === 'DEBIT' && sameCardHasCredit && looksLikeSelfInvoicePayment(t)) {
             const due = invoiceDueAt(mapping.cardId, date, bankInvoices)

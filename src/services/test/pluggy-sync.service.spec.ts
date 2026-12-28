@@ -409,7 +409,8 @@ describe('PluggyService.sync', () => {
             })
             const debit = (id: string, amount: number, d: number, description = 'PIX ENVIADO') => ({ id, date: day(d).toISOString(), description, amount: -amount, type: 'DEBIT' })
 
-            async function run({ txs, card = [], bills = [], invoices = [], rows }: any) {
+            async function run({ txs, card = [], bills = [], invoices = [], rows, identities = [], invoicePaid = false }: any) {
+                pluggyRepository.findIdentityRegistry.mockResolvedValue(identities)
                 settingRepository.findByUserId.mockResolvedValue({ pluggyDirectSync: true })
                 pluggyRepository.findConnectionByUserId.mockResolvedValue(connection({
                     items: [{
@@ -432,7 +433,7 @@ describe('PluggyService.sync', () => {
                     recordRuleHits: vi.fn(),
                 }
                 ;(sut as any).bankSyncService = {
-                    syncAccount: vi.fn(), settlePaidInvoices: vi.fn(), findBankInvoicesDueSince: vi.fn().mockResolvedValue(invoices),
+                    syncAccount: vi.fn(), settlePaidInvoices: vi.fn(), findBankInvoicesDueSince: vi.fn().mockResolvedValue(invoices), hasInvoicePayment: vi.fn().mockResolvedValue(invoicePaid),
                 }
                 const confirm = vi.spyOn(sut, 'confirmPending').mockResolvedValue({
                     createdCount: 0, settledCount: 1, linkedCount: 0, skippedCount: 0, createdExternalIds: [], rowErrors: [],
@@ -469,6 +470,44 @@ describe('PluggyService.sync', () => {
                 const confirm = await run({ txs: [debit('pag', 900, 5, 'PAG BOLETO')], invoices: [invoice], rows: [invoiceRow] })
                 expect(pluggyRepository.upsertPendingTransaction).toHaveBeenCalledWith(expect.objectContaining({ externalId: 'pag', matchedInvoiceCardId: 'card-1', matchedInvoiceMonth: '2026-12' }))
                 expect(pluggyRepository.updatePending).toHaveBeenCalledWith('pag', { invoicePaymentDecision: 'YES' })
+                expect(confirm).toHaveBeenCalledWith('user-1', ['pag'])
+            })
+
+            const to = (receiver: any) => ({ paymentData: { receiver } })
+            const cpf = '123.456.789-09'
+            it.each([
+                ['conta pendente com o mesmo valor', { txs: [debit('pag', 900, 5, 'ALUGUEL')], bills: [bill('conta-1', { description: 'Aluguel', amount: 900, date: day(5) })] }],
+                ['duas saídas com o mesmo valor', { txs: [debit('pag', 900, 5), debit('outra', 900, 9)] }],
+                ['fatura que já tem pagamento', { txs: [debit('pag', 900, 5)], invoicePaid: true }],
+                ['Pix para alguém da família', {
+                    txs: [{ ...debit('pag', 900, 5), ...to({ accountNumber: '555' }) }],
+                    identities: [{ cardId: 'conta-da-ana', userId: 'ana', paymentMethod: 'DEBIT', taxNumber: null, transferNumber: '555' }],
+                }],
+                ['Pix para o próprio CPF, em conta que não está ligada', {
+                    txs: [{ ...debit('pag', 50, 5), ...to({ documentNumber: { type: 'CPF', value: cpf }, accountNumber: '999' }) }],
+                    identities: [
+                        { cardId: 'card-1', userId: 'user-1', paymentMethod: 'DEBIT', taxNumber: cpf, transferNumber: '111' },
+                        { cardId: 'card-1', userId: 'user-1', paymentMethod: 'CREDIT', taxNumber: cpf, transferNumber: null },
+                    ],
+                }],
+            ])('valor de fatura, mas %s: não entra como pagamento', async (_caso, input) => {
+                const confirm = await run({ invoices: [invoice], rows: [invoiceRow], ...input })
+                expect(pluggyRepository.updatePending).not.toHaveBeenCalled()
+                expect(confirm).not.toHaveBeenCalled()
+            })
+
+            it('duas saídas iguais e uma entrada só no cartão: continua perguntando', async () => {
+                const card = [{ id: 'eco', date: day(6).toISOString(), description: 'PAGAMENTO ON LINE', amount: -900, type: 'CREDIT' }]
+                const confirm = await run({ txs: [debit('pag', 900, 5), debit('outra', 900, 6)], card, invoices: [invoice], rows: [invoiceRow] })
+                expect(confirm).not.toHaveBeenCalled()
+            })
+
+            it('destino é a conta do próprio cartão: entra mesmo com valor parcial', async () => {
+                const confirm = await run({
+                    txs: [{ ...debit('pag', 300, 5), ...to({ accountNumber: '777' }) }],
+                    identities: [{ cardId: 'card-1', userId: 'user-1', paymentMethod: 'CREDIT', taxNumber: null, transferNumber: '777' }],
+                    invoices: [invoice], rows: [invoiceRow],
+                })
                 expect(confirm).toHaveBeenCalledWith('user-1', ['pag'])
             })
 

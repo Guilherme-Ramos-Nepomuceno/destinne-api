@@ -77,6 +77,8 @@ export interface IBankSyncRepository {
     cardHasBankCredit(cardId: string): Promise<boolean>
     // Faturas que o banco já fechou, com vencimento a partir de `since`.
     findBankInvoicesDueSince(userId: string, since: Date): Promise<BankInvoiceForPayment[]>
+    // Já existe um pagamento de fatura desse valor no período?
+    hasInvoicePayment(userId: string, amount: number, from: Date, to: Date): Promise<boolean>
     // Compras do banco no cartão (com a fatura em que caíram) desde `since` —
     // base da previsão de parcelas.
     findBankCardRows(cardId: string, since: Date): Promise<BankCardRow[]>

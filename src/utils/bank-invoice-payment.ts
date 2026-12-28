@@ -7,7 +7,6 @@ import { monthKey } from './invoice-purchases'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const AMOUNT_TOLERANCE = 0.01
-// Paga do fechamento até alguns dias depois do vencimento.
 const LATE_PAYMENT_DAYS = 10
 
 export interface BankInvoiceForPayment {
@@ -35,17 +34,26 @@ export interface InvoiceRef {
     month: string
 }
 
-// Valor idêntico ao total de UMA fatura fechada, na janela em que ela é paga.
+// Do fechamento até alguns dias depois do vencimento.
+export function invoicePaymentWindow(invoice: Pick<BankInvoiceForPayment, 'closingDate' | 'dueDate'>): { from: Date; to: Date } {
+    return { from: new Date(invoice.closingDate.getTime() - DAY_MS), to: new Date(invoice.dueDate.getTime() + LATE_PAYMENT_DAYS * DAY_MS) }
+}
+
+// Valor idêntico ao da fatura, na janela em que ela é paga.
+export function couldPayInvoice(amount: number, date: Date, invoice: BankInvoiceForPayment): boolean {
+    const { from, to } = invoicePaymentWindow(invoice)
+    return invoice.total > AMOUNT_TOLERANCE && Math.abs(invoice.total - amount) < AMOUNT_TOLERANCE && date >= from && date <= to
+}
+
+// A fatura cujo total é este valor, se for UMA só.
 // Duas faturas com o mesmo valor: não arrisca.
-export function findInvoicePaidBy(amount: number, date: Date, invoices: BankInvoiceForPayment[]): InvoiceRef | undefined {
-    const matches = invoices.filter(
-        (i) =>
-            i.total > AMOUNT_TOLERANCE &&
-            Math.abs(i.total - amount) < AMOUNT_TOLERANCE &&
-            date.getTime() >= i.closingDate.getTime() - DAY_MS &&
-            date.getTime() <= i.dueDate.getTime() + LATE_PAYMENT_DAYS * DAY_MS,
-    )
-    return matches.length === 1 ? { cardId: matches[0].cardId, month: monthKey(matches[0].year, matches[0].month) } : undefined
+export function findInvoicePaidBy(amount: number, date: Date, invoices: BankInvoiceForPayment[]): BankInvoiceForPayment | undefined {
+    const matches = invoices.filter((i) => couldPayInvoice(amount, date, i))
+    return matches.length === 1 ? matches[0] : undefined
+}
+
+export function invoiceRef(invoice: BankInvoiceForPayment): InvoiceRef {
+    return { cardId: invoice.cardId, month: monthKey(invoice.year, invoice.month) }
 }
 
 // Já se sabe o cartão (o banco escreveu "pagamento de fatura" ou o destino é o
@@ -54,5 +62,5 @@ export function invoiceDueAt(cardId: string, date: Date, invoices: BankInvoiceFo
     const next = invoices
         .filter((i) => i.cardId === cardId && i.dueDate.getTime() + DAY_MS > date.getTime())
         .sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime())[0]
-    return next && { cardId, month: monthKey(next.year, next.month) }
+    return next && invoiceRef(next)
 }

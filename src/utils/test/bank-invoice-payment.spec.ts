@@ -8,7 +8,7 @@ const invoice = (month: number, total: number, cardId = 'card-1') => ({
 describe('findInvoicePaidBy', () => {
     it('acha a fatura fechada com o mesmo valor, do fechamento a 10 dias depois do vencimento', () => {
         const invoices = [invoice(11, 500), invoice(12, 900)]
-        expect(findInvoicePaidBy(900, new Date(2026, 11, 5, 12), invoices)).toEqual({ cardId: 'card-1', month: '2026-12' })
+        expect(findInvoicePaidBy(900, new Date(2026, 11, 5, 12), invoices)).toMatchObject({ cardId: 'card-1', month: 12 })
         expect(findInvoicePaidBy(900, new Date(2026, 11, 28, 12), invoices)).toBeUndefined()
         expect(findInvoicePaidBy(900, new Date(2026, 10, 20, 12), invoices)).toBeUndefined()
     })

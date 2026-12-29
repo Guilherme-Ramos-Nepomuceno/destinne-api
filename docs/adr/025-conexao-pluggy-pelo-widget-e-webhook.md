@@ -1,7 +1,7 @@
-# ADR-025: Conexão da Pluggy pelo widget e aviso por webhook, com a conta de cada pessoa
+# ADR-025: Conexão da Pluggy pelo itemId e aviso por webhook, com a conta de cada pessoa
 
 - **Data**: 2026-11-10
-- **Revisado**: 2026-12-06
+- **Revisado**: 2026-12-29
 - **Status**: Aceito
 - **Decisores**: Guilherme Ramos Nepomuceno
 - **Tags**: integração, open-finance, notificações
@@ -21,20 +21,38 @@ Teste feito com credenciais reais de uma conta gratuita:
 - O mesmo pedido, feito pelo widget Pluggy Connect com esse token, funciona. O item é criado e o botão "Conectar" abre um popup com o login do MeuPluggy.
 - `createWebhook` e `deleteWebhook` funcionam com as credenciais da conta gratuita.
 
+## O que mudou na Pluggy (verificado em 2026-12-29)
+
+O MeuPluggy virou o Pluggy Passport. Em "Acesso via API", a pessoa escolhe os bancos e recebe `clientId`, `clientSecret` e um `itemId` por banco. Teste com uma credencial real, pelo mesmo SDK da API:
+
+- Contas, lançamentos, faturas, investimentos e `GET /items/{id}` respondem. Os itens são do conector 200.
+- `GET /v2/items` responde vazio: não dá para listar os bancos, o `itemId` precisa ser copiado.
+- `GET /webhooks` é recusado (`403 WEBHOOKS_READ_NOT_ALLOWED`). Pelo [changelog de 2026.11](https://docs.pluggy.ai/en/changelog/2026.11.md), criar, editar e apagar webhook pela API também é recusado desde 23/11; só pelo dashboard.
+- O widget restrito ao conector 200 já falhou em uso real com "O id do conector especificado 200 não está disponível". A causa não foi confirmada.
+- Não testado: apagar item com essa credencial.
+
 ## Opções consideradas
 
-- **Colar o `itemId` à mão** (como era): dois passos manuais, e o maior motivo de abandono.
+- **Colar o `itemId` junto com as chaves** (escolhida para conectar): os três valores saem da mesma tela do Passport e entram num formulário só.
 - **Criar o item direto pela API**: recusado na conta gratuita (`CREATE_ITEMS_API_FREE_DISABLED`).
-- **Widget Pluggy Connect com o connect token da pessoa** (escolhida para conectar).
+- **Widget Pluggy Connect com o connect token da pessoa** (alternativa): dispensa o `itemId`, mas depende de o conector 200 estar disponível no widget.
 - Para o extrato chegar: **só a sincronização ao entrar** ([ADR-007](007-sincronizacao-automatica-da-pluggy.md)), que depende de a pessoa abrir o app, ou **webhook da Pluggy com push** (escolhida).
 
 ## Decisão
 
-### Conexão pelo widget
+### Conexão pelo itemId
+
+- O primeiro formulário pede `clientId`, `clientSecret` e o `itemId` do primeiro banco. O front salva as chaves (`POST /pluggy/connection`) e em seguida adiciona o banco (`POST /pluggy/items`).
+- Se as chaves valem e o banco não, as chaves ficam salvas e a tela pede só o `itemId` de novo.
+- Os outros bancos entram um a um, em "Adicionar banco".
+- Teste: `lib/__tests__/pluggy-credentials.test.ts` e `e2e/bank-direct.spec.ts` (destinne).
+
+### Widget, como alternativa
+
+- Fica em "Adicionar banco", para quem não tem o `itemId`, e é o caminho para autorizar de novo um banco já conectado.
 
 - `POST /pluggy/connect-token` gera, com as credenciais da própria pessoa, um connect token de 30 minutos (`clientUserId` = id dela, `avoidDuplicates`).
 - O front abre o Pluggy Connect restrito ao MeuPluggy (`connectorIds: [200]`, `selectedConnectorId: 200`). No `onSuccess`, envia o `item.id` para o `POST /pluggy/items` que já existia.
-- Colar o `itemId` à mão continua possível, como alternativa.
 
 ### Quem ainda não conectou
 
@@ -44,6 +62,7 @@ Teste feito com credenciais reais de uma conta gratuita:
 ### Webhook e push
 
 - Cada conexão ganha um webhook na aplicação Pluggy da pessoa, com o evento `all` (os eventos tratados estão no [ADR-028](028-saude-da-conexao-e-investimentos-da-pluggy.md)). Ele aponta para `POST {API_PUBLIC_URL}/webhooks/pluggy/:connectionId`.
+- Com a mudança de 23/11, o registro pela API é recusado: a falha só vai para o log, e quem conecta agora sincroniza ao abrir o app. Falta decidir o substituto do webhook. O que segue vale para webhooks já registrados.
 - O webhook é registrado ao salvar as credenciais, ao adicionar um item e, para conexões que já existiam, no próximo sync. Sem `API_PUBLIC_URL`, como no dev local, nada é registrado.
 - **Autenticação:** a Pluggy não assina webhooks. Cada conexão tem um segredo próprio, enviado no header `x-dominio-webhook-secret`, e o banco guarda só o hash sha256 dele. Conexão desconhecida recebe 404, e segredo errado recebe 401; a Pluggy não reenvia nenhum dos dois.
 - **Processamento:** a resposta é 202 na hora, porque a Pluggy espera até 10 segundos. Em segundo plano roda `sync(..., { source: 'webhook' })`, que ignora o intervalo de 6 horas do sync automático, mas respeita a trava e nunca lança erro.
@@ -57,14 +76,16 @@ Teste feito com credenciais reais de uma conta gratuita:
 
 ### Consequências positivas
 
-- Conectar vira colar duas credenciais e tocar num botão, sem copiar `itemId`.
-- O extrato chega e avisa sozinho, sem a pessoa precisar lembrar de abrir o app.
-- O custo continua zero: token, widget e webhook rodam na conta gratuita de cada pessoa.
+- Conectar é colar três valores da mesma tela e tocar num botão, sem depender do widget.
+- Para quem já tem webhook, o extrato chega e avisa sozinho.
+- O custo continua zero: o acesso pessoal do Passport é gratuito para ler os próprios dados.
 
 ### Consequências negativas
 
+- A pessoa volta a copiar o `itemId`, um por banco, o que já foi motivo de abandono. O formulário único reduz o atrito, mas não o elimina.
+- Quem conecta agora não recebe o aviso de lançamentos novos sem abrir o app.
 - No MeuPluggy, o item espelho só atualiza quando o item original atualiza, mais ou menos a cada 24h. O aviso chega no máximo uma vez por dia, não em tempo real.
-- Cada banco conectado no MeuPluggy precisa ser autorizado separadamente no widget, o que dá um item por banco.
+- Pelo widget, cada banco do MeuPluggy é autorizado separadamente, o que dá um item por banco.
 - A API precisa responder em 10 segundos. Ela é mantida acordada ([ADR-026](026-job-de-notificacoes-na-api-e-api-acordada.md)); se o monitor parar, a Pluggy tenta de novo depois de ~15 minutos e de ~2 horas.
 - A autorização do MeuPluggy vale 1 ano. Depois disso, a pessoa precisa conectar de novo. O app avisa 30 e 7 dias antes ([ADR-028](028-saude-da-conexao-e-investimentos-da-pluggy.md)).
 
@@ -73,4 +94,5 @@ Teste feito com credenciais reais de uma conta gratuita:
 - [ADR-007](007-sincronizacao-automatica-da-pluggy.md)
 - [ADR-008](008-rituais-pwa-e-web-push.md), [ADR-026](026-job-de-notificacoes-na-api-e-api-acordada.md), [ADR-028](028-saude-da-conexao-e-investimentos-da-pluggy.md)
 - [Pluggy: Meu Pluggy para uso pessoal](https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use)
+- [Pluggy Passport: guia da API](https://passport.pluggy.ai/api-guide)
 - [Pluggy: Webhooks](https://docs.pluggy.ai/docs/webhooks)

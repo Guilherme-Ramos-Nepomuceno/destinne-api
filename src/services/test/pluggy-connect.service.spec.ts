@@ -12,6 +12,8 @@ const sdk = {
     updateWebhook: vi.fn(),
     deleteItem: vi.fn(),
     fetchTransaction: vi.fn(),
+    fetchAccounts: vi.fn(),
+    fetchCreditCardBills: vi.fn(),
 }
 const constructed: Array<{ clientId: string; clientSecret: string }> = []
 
@@ -412,5 +414,41 @@ describe('PluggyService — categoria escolhida na revisão', () => {
         categoryRepository.findById.mockResolvedValue({ id: 'cat-a', userId: 'user-1' })
         await sut.updatePending('user-1', 'pend-1', { categoryId: 'cat-a' })
         expect(pluggyRepository.updatePending).toHaveBeenCalledWith('pend-1', { categoryId: 'cat-a' })
+    })
+})
+
+describe('PluggyService — cadastro sugerido pelo banco', () => {
+    const nubank = [
+        { id: 'acc-1', name: 'Conta', type: 'BANK', subtype: 'CHECKING_ACCOUNT', number: '12345-6', balance: 10, bankData: { transferNumber: '260/0001/12345-6' } },
+        { id: 'acc-2', name: 'Ultravioleta', type: 'CREDIT', subtype: 'CREDIT_CARD', number: '4321', balance: 20, creditData: { creditLimit: 5000 } },
+    ]
+    const makeSut = (cards: any[]) => new PluggyService(
+        { findConnectionByUserId: vi.fn().mockResolvedValue(connection({ webhookId: 'wh-1', webhookEvent: 'all' })) } as any,
+        { findAll: vi.fn().mockResolvedValue(cards) } as any,
+        ...(Array(9).fill({}) as [any, any, any, any, any, any, any, any, any]),
+    )
+
+    beforeEach(() => {
+        vi.clearAllMocks()
+        sdk.fetchAccounts.mockResolvedValue({ results: nubank })
+        sdk.fetchCreditCardBills.mockResolvedValue({ results: [{ id: 'b1', dueDate: '2026-12-10T00:00:00.000Z', billClosingDate: '2026-12-03T00:00:00.000Z', totalAmount: 1 }] })
+    })
+
+    it('sugere só para a conta ainda não ligada, com o banco reconhecido pela conta corrente', async () => {
+        const [linked, credit] = await makeSut([]).listAccounts('user-1', 'item-1')
+        expect(linked).toMatchObject({ id: 'acc-1', suggestion: null, matchedCardId: null })
+        expect(credit).toMatchObject({ matchedCardId: null, suggestion: { name: 'Ultravioleta', bankName: 'nubank', lastDigits: '4321', limit: 5000, closingDate: 3, dueDate: 10 } })
+    })
+
+    it('reconhece o cartão combinado que já tem o débito ligado', async () => {
+        const cards = [{ id: 'card-1', bankName: 'nubank', lastDigits: '4321', kind: 'CARD', hasCredit: true, hasDebit: true }]
+        const [, credit] = await makeSut(cards).listAccounts('user-1', 'item-1')
+        expect(credit.matchedCardId).toBe('card-1')
+    })
+
+    it('faturas indisponíveis não impedem de listar as contas', async () => {
+        sdk.fetchCreditCardBills.mockRejectedValue(new Error('indisponível'))
+        const [, credit] = await makeSut([]).listAccounts('user-1', 'item-1')
+        expect(credit.suggestion).toMatchObject({ limit: 5000, closingDate: null, dueDate: null })
     })
 })

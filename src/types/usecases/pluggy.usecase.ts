@@ -1,3 +1,5 @@
+import { CardSuggestion } from '../../utils/pluggy-card-suggestion'
+
 export interface PluggyAccountMappingDTO {
     id: string
     pluggyAccountId: string
@@ -42,6 +44,10 @@ export interface PluggyAccountDTO {
     type: string // "BANK" | "CREDIT" na Pluggy
     subtype?: string
     balance: number
+    // Conta ainda não ligada: o cadastro já preenchido com o que o banco
+    // informa e o cartão do app que parece ser ela. Nulos na já ligada.
+    suggestion: CardSuggestion | null
+    matchedCardId: string | null
 }
 
 // Resultado de um sync que rodou de fato. `skipped: false` distingue do

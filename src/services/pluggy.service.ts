@@ -5,6 +5,8 @@ import { PluggyClient } from 'pluggy-sdk'
 import { CategorizedBy } from '@prisma/client'
 import { TOKENS } from '../containers/constants'
 import { AppError } from '../errors/AppError'
+import { detectBank, matchExistingCards, suggestCard } from '../utils/pluggy-card-suggestion'
+import type { BankBill } from '../utils/pluggy-bills'
 import { encrypt, decrypt } from '../config/crypto'
 import { IPluggyRepository, PluggyPendingWithMapping, PluggyIdentityEntry } from '../types/protocols/pluggy-repository.protocol'
 import { ICardRepository } from '../types/protocols/card-repository.protocol'
@@ -757,13 +759,47 @@ export class PluggyService implements IPluggyUseCase {
         const response: any = await client.fetchAccounts(item.pluggyItemId)
         const accounts: any[] = response?.results ?? response ?? []
 
+        const mapped = new Set(item.accountMappings.map((m) => m.pluggyAccountId))
+        const bankName = detectBank(accounts)
+        const suggestions = await Promise.all(
+            accounts
+                .filter((a) => !mapped.has(a.id))
+                .map(async (a) => ({ id: a.id as string, suggestion: suggestCard(a, bankName, await this.latestBills(client, a)) })),
+        )
+        const suggestionById = new Map(suggestions.map((s) => [s.id, s.suggestion]))
+        const cards = suggestions.length > 0 ? await this.cardRepository.findAll(userId) : []
+        const matches = matchExistingCards(suggestions, cards, this.takenCardSides(connection, cards))
+
         return accounts.map((a) => ({
             id: a.id,
             name: a.name,
             type: a.type,
             subtype: a.subtype,
             balance: a.balance,
+            suggestion: suggestionById.get(a.id) ?? null,
+            matchedCardId: matches.get(a.id) ?? null,
         }))
+    }
+
+    // Só para sugerir fechamento e vencimento: sem as faturas, a pessoa preenche.
+    private async latestBills(client: PluggyClient, account: { id: string; type: string }): Promise<BankBill[]> {
+        if (account.type !== 'CREDIT') return []
+        try {
+            const response: any = await client.fetchCreditCardBills(account.id)
+            return response?.results ?? []
+        } catch {
+            return []
+        }
+    }
+
+    // Lados de cartão já ligados a uma conta, em qualquer banco da conexão.
+    private takenCardSides(connection: PluggyConnectionWithItems, cards: { id: string; hasCredit: boolean }[]): Set<string> {
+        const hasCredit = new Map(cards.map((c) => [c.id, c.hasCredit]))
+        return new Set(
+            connection.items
+                .flatMap((i) => i.accountMappings)
+                .map((m) => `${m.cardId}:${m.paymentMethod ?? (hasCredit.get(m.cardId) ? 'CREDIT' : 'DEBIT')}`),
+        )
     }
 
     async mapAccount(userId: string, itemId: string, pluggyAccountId: string, cardId: string, paymentMethod?: 'CREDIT' | 'DEBIT'): Promise<void> {

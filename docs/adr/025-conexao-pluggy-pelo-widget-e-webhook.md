@@ -1,7 +1,7 @@
 # ADR-025: Conexão da Pluggy pelo itemId e aviso por webhook, com a conta de cada pessoa
 
 - **Data**: 2026-11-10
-- **Revisado**: 2026-12-29
+- **Revisado**: 2026-12-30
 - **Status**: Aceito
 - **Decisores**: Guilherme Ramos Nepomuceno
 - **Tags**: integração, open-finance, notificações
@@ -46,6 +46,14 @@ O MeuPluggy virou o Pluggy Passport. Em "Acesso via API", a pessoa escolhe os ba
 - Se as chaves valem e o banco não, as chaves ficam salvas e a tela pede só o `itemId` de novo.
 - Os outros bancos entram um a um, em "Adicionar banco".
 - Teste: `lib/__tests__/pluggy-credentials.test.ts` e `e2e/bank-direct.spec.ts` (destinne).
+
+### Cadastro preenchido pelo banco
+
+- `GET /pluggy/items/:itemId/accounts` devolve, para cada conta ainda não ligada, uma sugestão de cadastro: nome, banco, final, tipo, limite, fechamento e vencimento. O que o banco não informa vem nulo, e o formulário diz o que falta.
+- Nada é criado sozinho: a pessoa confere, salva, e a conta já fica ligada. Fechamento ou vencimento em branco recebem o dia comum daquele banco.
+- O conector é sempre o MeuPluggy, então o banco sai do código no número de transferência (`260/0001/12345-6`) de qualquer conta do item e, sem ele, do nome das contas.
+- Se um cartão do app parece ser a conta (mesmo banco e mesmo final, ou o único possível daquele banco), ele vem escolhido. Na dúvida, nenhum é sugerido.
+- Teste: `src/utils/test/pluggy-card-suggestion.spec.ts`; `lib/__tests__/pluggy-account-card.test.ts` e `e2e/bank-direct.spec.ts` (destinne).
 
 ### Widget, como alternativa
 

@@ -670,7 +670,7 @@ export class PluggyService implements IPluggyUseCase {
         try {
             await client.fetchConnectors()
         } catch {
-            throw new AppError('clientId/clientSecret inválidos — confira no dashboard.pluggy.ai', 400)
+            throw new AppError('clientId ou clientSecret inválidos. Confira em Acesso via API, no Pluggy Passport', 400)
         }
 
         // Trocando de credencial: o webhook antigo fica na aplicação anterior —
@@ -698,7 +698,7 @@ export class PluggyService implements IPluggyUseCase {
         try {
             pluggyItem = await client.fetchItem(pluggyItemId)
         } catch {
-            throw new AppError('Item não encontrado — confira o itemId copiado do dashboard.pluggy.ai', 400)
+            throw new AppError('Banco não encontrado. Confira o itemId em Acesso via API, no Pluggy Passport, e se ele está disponível na API', 400)
         }
 
         const item = await this.pluggyRepository.createItem(connection.id, pluggyItemId, syncFromDate ? new Date(syncFromDate) : undefined)

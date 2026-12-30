@@ -39,12 +39,14 @@ describe('CategoryService', () => {
     beforeEach(() => {
         mockCategoryRepository = {
             create: vi.fn(),
-            findAll: vi.fn(),
+            findAll: vi.fn().mockResolvedValue([]),
             findAllByUserIds: vi.fn(),
             findById: vi.fn(),
             update: vi.fn(),
             delete: vi.fn(),
             hasTransactions: vi.fn(),
+            countTransactionsByCategory: vi.fn().mockResolvedValue(new Map()),
+            merge: vi.fn(),
         }
 
         mockUserRepository = {
@@ -83,6 +85,54 @@ describe('CategoryService', () => {
 
             expect(mockCategoryRepository.create).toHaveBeenCalledWith({ ...input, groupId: null, userId: 'user-id' })
             expect(result).toEqual(mockCategory)
+        })
+
+        it('nome que já existe devolve a categoria da pessoa, sem criar outra', async () => {
+            mockCategoryRepository.findAll.mockResolvedValueOnce([mockCategory])
+
+            const result = await sut.create('user-id', { name: 'FOOD', color: '#000', type: 'EXPENSE' })
+
+            expect(result).toEqual({ ...mockCategory, reused: true })
+            expect(mockCategoryRepository.create).not.toHaveBeenCalled()
+            expect(mockCategoryRepository.update).not.toHaveBeenCalled()
+        })
+
+        it('mesmo nome em receita é outra categoria', async () => {
+            mockCategoryRepository.findAll.mockResolvedValueOnce([mockCategory])
+            mockCategoryRepository.create.mockResolvedValueOnce({ ...mockCategory, id: 'nova', type: 'INCOME' })
+
+            const result = await sut.create('user-id', { name: 'food', color: '#000', type: 'INCOME' })
+
+            expect(result.id).toBe('nova')
+            expect(result.reused).toBeUndefined()
+        })
+
+        it('categoria de sistema reaproveita a que a pessoa criou e a tira dos totais', async () => {
+            const own = { ...mockCategory, name: 'transferência' }
+            mockCategoryRepository.findAll.mockResolvedValueOnce([own])
+            mockCategoryRepository.update.mockResolvedValueOnce({ ...own, excludedFromTotals: true })
+
+            const result = await sut.create('user-id', { name: 'Transferência', color: '#000', type: 'EXPENSE', excludedFromTotals: true })
+
+            expect(mockCategoryRepository.update).toHaveBeenCalledWith('category-1', { excludedFromTotals: true })
+            expect(result).toMatchObject({ id: 'category-1', excludedFromTotals: true, reused: true })
+        })
+    })
+
+    describe('merge', () => {
+        it('junta na que fica', async () => {
+            mockCategoryRepository.findById.mockResolvedValueOnce(mockCategory).mockResolvedValueOnce({ ...mockCategory, id: 'category-2' })
+            expect(await sut.merge('user-id', 'category-1', 'category-2')).toEqual(mockCategory)
+            expect(mockCategoryRepository.merge).toHaveBeenCalledWith('user-id', 'category-2', 'category-1')
+        })
+
+        it('recusa a de outra conta, a mesma e as que contam diferente nos totais', async () => {
+            await expect(sut.merge('user-id', 'category-1', 'category-1')).rejects.toMatchObject({ statusCode: 400 })
+            mockCategoryRepository.findById.mockResolvedValueOnce(mockCategory).mockResolvedValueOnce({ ...mockCategory, id: 'x', userId: 'outra' })
+            await expect(sut.merge('user-id', 'category-1', 'x')).rejects.toMatchObject({ statusCode: 404 })
+            mockCategoryRepository.findById.mockResolvedValueOnce(mockCategory).mockResolvedValueOnce({ ...mockCategory, id: 'x', excludedFromTotals: true })
+            await expect(sut.merge('user-id', 'category-1', 'x')).rejects.toMatchObject({ statusCode: 400 })
+            expect(mockCategoryRepository.merge).not.toHaveBeenCalled()
         })
     })
 
@@ -155,6 +205,15 @@ describe('CategoryService', () => {
 
             expect(mockCategoryRepository.update).toHaveBeenCalledWith('category-1', { name: 'New Name' })
             expect(result.name).toBe('New Name')
+        })
+
+        it('renomear para um nome que já existe é recusado; mudar só a caixa do próprio, não', async () => {
+            mockCategoryRepository.findById.mockResolvedValue(mockCategory)
+            mockCategoryRepository.findAll.mockResolvedValue([mockCategory, { ...mockCategory, id: 'category-2', name: 'Mercado' }])
+            mockCategoryRepository.update.mockResolvedValue({ ...mockCategory, name: 'FOOD' })
+
+            await expect(sut.update('user-id', 'category-1', { name: 'mercado' })).rejects.toThrow(new AppError('Você já tem a categoria Mercado', 409))
+            expect((await sut.update('user-id', 'category-1', { name: 'FOOD' })).name).toBe('FOOD')
         })
     })
 

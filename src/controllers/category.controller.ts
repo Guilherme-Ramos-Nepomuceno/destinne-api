@@ -2,7 +2,7 @@ import { injectable, inject } from 'tsyringe'
 import { ICategoryUseCase } from '../types/usecases/category.usecase'
 import { TOKENS } from '../containers/constants'
 import { Controller, HttpRequest, HttpResponse, ok, created, noContent, serverError } from '../presentation/protocols'
-import { categorySchema } from '../validators/category.validator'
+import { categorySchema, mergeCategorySchema } from '../validators/category.validator'
 import { ValidationException } from '../types/validation-exception'
 
 @injectable()
@@ -97,6 +97,44 @@ export class DeleteCategoryController implements Controller {
             await this.categoryService.delete(request.userId!, request.id)
             return noContent()
         } catch (error: any) {
+            if (error.statusCode) return { statusCode: error.statusCode, body: { message: error.message } }
+            return serverError(error)
+        }
+    }
+}
+
+@injectable()
+export class ListDuplicateCategoriesController implements Controller {
+    constructor(
+        @inject(TOKENS.CategoryService)
+        private categoryService: ICategoryUseCase
+    ) { }
+
+    async handle(request: HttpRequest): Promise<HttpResponse> {
+        try {
+            return ok(await this.categoryService.findDuplicates(request.userId!))
+        } catch (error: any) {
+            if (error.statusCode) return { statusCode: error.statusCode, body: { message: error.message } }
+            return serverError(error)
+        }
+    }
+}
+
+@injectable()
+export class MergeCategoryController implements Controller {
+    constructor(
+        @inject(TOKENS.CategoryService)
+        private categoryService: ICategoryUseCase
+    ) { }
+
+    async handle(request: HttpRequest): Promise<HttpResponse> {
+        try {
+            const parsed = mergeCategorySchema.safeParse(request.body)
+            if (!parsed.success) throw new ValidationException(parsed.error.issues)
+
+            return ok(await this.categoryService.merge(request.userId!, request.id, parsed.data.mergeCategoryId))
+        } catch (error: any) {
+            if (error instanceof ValidationException) throw error
             if (error.statusCode) return { statusCode: error.statusCode, body: { message: error.message } }
             return serverError(error)
         }

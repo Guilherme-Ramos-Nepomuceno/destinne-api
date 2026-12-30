@@ -94,6 +94,8 @@ export const TOKENS = {
     ListCategoriesController: 'ListCategoriesController',
     GetCategoryController: 'GetCategoryController',
     CreateCategoryController: 'CreateCategoryController',
+    ListDuplicateCategoriesController: 'ListDuplicateCategoriesController',
+    MergeCategoryController: 'MergeCategoryController',
     UpdateCategoryController: 'UpdateCategoryController',
     DeleteCategoryController: 'DeleteCategoryController',
 

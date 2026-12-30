@@ -1,12 +1,13 @@
 import { injectable, inject } from 'tsyringe'
 import { ICategoryRepository } from '../types/protocols/category-repository.protocol'
-import { ICategoryUseCase, CreateCategoryDTO } from '../types/usecases/category.usecase'
+import { ICategoryUseCase, CreateCategoryDTO, CreatedCategory } from '../types/usecases/category.usecase'
 import { IUserRepository } from '../types/protocols/user-repository.protocol'
 import { IFamilyRepository } from '../types/protocols/family-repository.protocol'
 import { ICategoryGroupUseCase } from '../types/usecases/category-group.usecase'
 import { TOKENS } from '../containers/constants'
 import { AppError } from '../errors/AppError'
 import { isRefundCategoryName } from '../utils/refund'
+import { canMergeCategories, DuplicateCategories, findDuplicateCategories, findSameCategory } from '../utils/category-name'
 import { Category } from '@prisma/client'
 
 @injectable()
@@ -31,14 +32,26 @@ export class CategoryService implements ICategoryUseCase {
         if (this.categoryGroupService) await this.categoryGroupService.assertOwnGroup(userId, groupId)
     }
 
-    async create(userId: string, data: CreateCategoryDTO): Promise<Category> {
+    // Nome que já existe (sem contar maiúscula e minúscula) devolve a categoria
+    // que a pessoa já tem, em vez de criar uma segunda.
+    async create(userId: string, data: CreateCategoryDTO): Promise<CreatedCategory> {
         await this.validateGroup(userId, data.type, data.groupId)
+        const own = await this.categoryRepository.findAll(userId)
 
         // "Estorno" é de sistema e única por conta — criar outra com o mesmo
         // sentido dividiria os estornos em duas e uma delas contaria como receita.
-        if (isRefundCategoryName(data.name)) {
-            const all = await this.categoryRepository.findAll(userId)
-            if (all.some((c: any) => c.isRefund)) throw new AppError('Já existe a categoria Estorno — use ela', 409)
+        if (isRefundCategoryName(data.name) && own.some((c) => c.isRefund)) {
+            throw new AppError('Já existe a categoria Estorno — use ela', 409)
+        }
+
+        const same = findSameCategory(own, data.name, data.type)
+        if (same) {
+            // Categoria de sistema (transferência, fatura) pedida pelo app: a que
+            // a pessoa tinha criado à mão passa a ficar fora dos totais também.
+            const category = data.excludedFromTotals && !same.excludedFromTotals
+                ? await this.categoryRepository.update(same.id, { excludedFromTotals: true })
+                : same
+            return { ...category, reused: true }
         }
 
         // Despesa nova sem grupo informado entra em Estilo de vida (o grupo
@@ -83,7 +96,36 @@ export class CategoryService implements ICategoryUseCase {
     async update(userId: string, id: string, data: Partial<CreateCategoryDTO>): Promise<Category> {
         const current = await this.findById(userId, id)
         if (data.groupId) await this.validateGroup(userId, data.type ?? current.type, data.groupId)
+        if (data.name !== undefined) await this.assertNameFree(userId, current, data.name)
         return this.categoryRepository.update(id, data)
+    }
+
+    // Renomear para um nome que já existe criaria a repetida por outro caminho.
+    // Quem já tem duas iguais continua podendo editar o resto de cada uma.
+    private async assertNameFree(userId: string, current: Category, name: string): Promise<void> {
+        if (name === current.name) return
+        const others = (await this.categoryRepository.findAll(userId)).filter((c) => c.id !== current.id)
+        const same = findSameCategory(others, name, current.type)
+        if (same) throw new AppError(`Você já tem a categoria ${same.name}`, 409)
+    }
+
+    // Só as da própria conta: na do casal, a do parceiro com o mesmo nome é dele.
+    async findDuplicates(userId: string): Promise<DuplicateCategories[]> {
+        const [categories, counts] = await Promise.all([
+            this.categoryRepository.findAll(userId),
+            this.categoryRepository.countTransactionsByCategory(userId),
+        ])
+        return findDuplicateCategories(categories, counts)
+    }
+
+    async merge(userId: string, id: string, mergeCategoryId: string): Promise<Category> {
+        if (id === mergeCategoryId) throw new AppError('Escolha duas categorias diferentes para juntar', 400)
+        const [target, source] = [await this.findById(userId, id), await this.findById(userId, mergeCategoryId)]
+        if (!canMergeCategories(target, source)) {
+            throw new AppError('Essas categorias contam de formas diferentes nos totais e não podem ser juntadas', 400)
+        }
+        await this.categoryRepository.merge(userId, source.id, target.id)
+        return target
     }
 
     async delete(userId: string, id: string) {

@@ -87,8 +87,13 @@ const getCategoryController = container.resolve<Controller>(TOKENS.GetCategoryCo
 const createCategoryController = container.resolve<Controller>(TOKENS.CreateCategoryController)
 const updateCategoryController = container.resolve<Controller>(TOKENS.UpdateCategoryController)
 const deleteCategoryController = container.resolve<Controller>(TOKENS.DeleteCategoryController)
+const listDuplicateCategoriesController = container.resolve<Controller>(TOKENS.ListDuplicateCategoriesController)
+const mergeCategoryController = container.resolve<Controller>(TOKENS.MergeCategoryController)
 
 routes.get('/categories', auth, route(listCategoriesController))
+// Antes de /categories/:id, senão "duplicates" viraria um id.
+routes.get('/categories/duplicates', auth, route(listDuplicateCategoriesController))
+routes.post('/categories/:id/merge', auth, route(mergeCategoryController))
 routes.get('/categories/:id', auth, route(getCategoryController))
 routes.post('/categories', auth, route(createCategoryController))
 routes.put('/categories/:id', auth, route(updateCategoryController))

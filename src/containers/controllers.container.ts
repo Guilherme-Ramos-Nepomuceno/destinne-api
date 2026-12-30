@@ -6,7 +6,7 @@ import { GetProfileController, UpdateProfileController, DeleteAccountController,
 import { ExportDataController } from '../controllers/data-export.controller'
 import { StartDemoController } from '../controllers/demo.controller'
 import { ListCardsController, GetCardController, CreateCardController, UpdateCardController, DeleteCardController, MergeCardController } from '../controllers/card.controller'
-import { ListCategoriesController, GetCategoryController, CreateCategoryController, UpdateCategoryController, DeleteCategoryController } from '../controllers/category.controller'
+import { ListCategoriesController, GetCategoryController, CreateCategoryController, UpdateCategoryController, DeleteCategoryController, ListDuplicateCategoriesController, MergeCategoryController } from '../controllers/category.controller'
 import { ListTransactionsController, GetTransactionController, CreateTransactionController, UpdateTransactionController, DeleteTransactionController, DeleteAllTransactionsController, MarkAsPaidController, CancelTransactionController, CancelRecurrenceController, PayFullInvoiceController, PayPartialInvoiceController, GetPendingController, TransferController, TransferToFamilyMemberController, CreateTransactionForFamilyMemberController } from '../controllers/transaction.controller'
 import { PreviewImportController, ConfirmImportController } from '../controllers/transaction-import.controller'
 import { GetInboxController, GetInboxCountController, CategorizeTransactionsController } from '../controllers/inbox.controller'
@@ -134,6 +134,8 @@ container.register(TOKENS.MergeCardController, { useClass: MergeCardController }
 container.register(TOKENS.ListCategoriesController, { useClass: ListCategoriesController })
 container.register(TOKENS.GetCategoryController, { useClass: GetCategoryController })
 container.register(TOKENS.CreateCategoryController, { useClass: CreateCategoryController })
+container.register(TOKENS.ListDuplicateCategoriesController, { useClass: ListDuplicateCategoriesController })
+container.register(TOKENS.MergeCategoryController, { useClass: MergeCategoryController })
 container.register(TOKENS.UpdateCategoryController, { useClass: UpdateCategoryController })
 container.register(TOKENS.DeleteCategoryController, { useClass: DeleteCategoryController })
 

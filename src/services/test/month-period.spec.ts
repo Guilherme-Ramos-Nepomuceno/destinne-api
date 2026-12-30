@@ -86,7 +86,7 @@ describe('TransactionService.findAll com month', () => {
 
 describe('CategoryService com grupos', () => {
     function make() {
-        const categoryRepository: any = { create: vi.fn().mockResolvedValue({}), findById: vi.fn(), update: vi.fn().mockResolvedValue({}) }
+        const categoryRepository: any = { create: vi.fn().mockResolvedValue({}), findAll: vi.fn().mockResolvedValue([]), findById: vi.fn(), update: vi.fn().mockResolvedValue({}) }
         const groupService: any = {
             assertOwnGroup: vi.fn(),
             defaultGroupIdForNewExpenseCategory: vi.fn().mockResolvedValue('g-life'),

@@ -1,4 +1,5 @@
 import { Prisma, Transaction, TransactionStatus, Category, Card, CategorizedBy, PaymentMethod } from '@prisma/client'
+import { PurchaseRow } from '../../utils/installment-purchase'
 
 export interface TransactionFilters {
     userId: string
@@ -31,6 +32,8 @@ export interface UncategorizedTransaction {
     paymentMethod: PaymentMethod | null
 }
 
+export type SeriesRow = PurchaseRow & { status: TransactionStatus; isCasal: boolean }
+
 export interface ITransactionRepository {
     create(data: Prisma.TransactionUncheckedCreateInput): Promise<TransactionWithDetails>
     findAll(filters: TransactionFilters): Promise<TransactionWithDetails[]>
@@ -47,6 +50,11 @@ export interface ITransactionRepository {
     findByCardAndMonth(cardId: string, userId: string): Promise<TransactionWithDetails[]>
     update(id: string, data: Prisma.TransactionUncheckedUpdateInput): Promise<TransactionWithDetails>
     updateMany(ids: string[], data: Prisma.TransactionUncheckedUpdateInput): Promise<Prisma.BatchPayload>
+    // Lançamentos que podem ser parcelas da mesma compra: os ligados à mesma mãe
+    // e os do banco no mesmo cartão com valor quase igual (sem os cancelados).
+    findInstallmentCandidates(userId: string, of: { rootId: string; cardId: string | null; type: 'INCOME' | 'EXPENSE'; amount: number }): Promise<SeriesRow[]>
+    // Várias edições diferentes, tudo ou nada.
+    updateEach(updates: Array<{ id: string; data: Prisma.TransactionUncheckedUpdateInput }>): Promise<void>
     cancelSeriesFrom(userId: string, headId: string, fromDate: Date): Promise<Prisma.BatchPayload>
     reassignCard(userId: string, fromCardId: string, toCardId: string): Promise<Prisma.BatchPayload>
     delete(id: string): Promise<Transaction>
@@ -86,10 +94,10 @@ export interface ITransactionRepository {
     findOwnershipByIds(ids: string[]): Promise<Array<{ id: string; userId: string; type: 'INCOME' | 'EXPENSE'; merchantKey: string | null; description: string }>>
     // Aprendizado de regra: as últimas classificações MANUAIS de um
     // comerciante (mais recentes primeiro).
-    findLastManualByMerchantKey(userId: string, merchantKey: string, limit: number): Promise<Array<{ id: string; categoryId: string | null; description: string }>>
+    findLastManualByMerchantKey(userId: string, merchantKey: string, limit: number): Promise<Array<PurchaseRow & { categoryId: string | null }>>
     // Regras sugeridas: todas as classificações MANUAIS com comerciante
     // (mais recentes primeiro, até `limit`).
-    findManualCategorizedWithMerchant(userId: string, limit: number): Promise<Array<{ merchantKey: string | null; categoryId: string | null; description: string }>>
+    findManualCategorizedWithMerchant(userId: string, limit: number): Promise<Array<PurchaseRow & { merchantKey: string | null; categoryId: string | null }>>
     // Só atualiza ids da própria conta (userId no where é a última barreira).
     setCategoryForUser(userId: string, ids: string[], categoryId: string, categorizedBy: CategorizedBy): Promise<Prisma.BatchPayload>
     // Import de extrato: pendências em aberto do mesmo cartão/conta e mês do

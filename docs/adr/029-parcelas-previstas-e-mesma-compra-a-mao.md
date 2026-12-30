@@ -1,7 +1,7 @@
 # ADR-029: Parcelas previstas na fatura aberta e "é a mesma compra?" no cartão ligado ao banco
 
 - **Data**: 2026-11-18
-- **Revisado**: 2026-12-06
+- **Revisado**: 2026-12-30
 - **Status**: Aceito
 - **Decisores**: Guilherme Ramos Nepomuceno
 - **Tags**: cartões, faturas, open-finance, parcelas
@@ -44,6 +44,15 @@ No cartão do Banco do Brasil ligado pela Pluggy, a fatura aberta de dezembro ap
 - "É a mesma" (`POST /transactions/:id/merge-with-bank`) trata a série inteira dos dois lados, numa transação só: as compras do banco ficam com o nome e a categoria da pessoa, e as parcelas lançadas à mão são apagadas. As parcelas futuras passam a vir da série do banco, como previstas.
 - "Não é" (`POST /transactions/:id/dismiss-bank-match`) guarda a série do banco em `dismissedPaymentMatchIds` de cada parcela à mão.
 - Nada é juntado sem confirmação.
+
+### Editar só esta parcela ou todas
+
+- Ao salvar a edição de uma parcela, de qualquer número, o app pergunta "Só esta" ou "Todas". `GET /transactions/:id/installments` diz quantas há; `PUT /transactions/:id` com `scope: "SERIES"` edita todas. Sem `scope`, muda só a parcela pedida.
+- Em todas, inclusive nas pagas: nome (cada uma mantém o seu número, como em "03/12"), categoria e "do casal". O valor muda só nas pendentes, porque o das pagas é o que saiu da conta. Data, cartão e fatura são sempre de cada parcela.
+- Só vai para as outras o campo que mudou nesta edição.
+- A mesma compra é reconhecida pelo vínculo (`parentId`) na lançada à mão e pelo critério da parcela prevista na que veio do banco, no mesmo cartão. Se um número de parcela aparece duas vezes, são duas compras iguais e o app não oferece "Todas".
+- A conta do casal só alcança as parcelas marcadas como do casal.
+- Parcela que o banco ainda não mandou não existe no app e entra com os dados do banco.
 
 ### Compra que o banco manda atrasada
 

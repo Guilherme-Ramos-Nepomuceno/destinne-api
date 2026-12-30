@@ -66,6 +66,8 @@ describe('TransactionService', () => {
             update: vi.fn(),
             updateMany: vi.fn(),
             cancelSeriesFrom: vi.fn(),
+            findInstallmentCandidates: vi.fn(),
+            updateEach: vi.fn(),
             delete: vi.fn(),
             deleteAllByUserId: vi.fn(),
             countByCategory: vi.fn(),
@@ -490,6 +492,76 @@ describe('TransactionService', () => {
 
             await sut.update('user-id', 'tx-1', { description: 'Lanche' })
             expect(mockTransactionRepository.update).toHaveBeenCalledWith('tx-1', { description: 'Lanche' })
+        })
+    })
+
+    describe('parcelas da mesma compra', () => {
+        const parcel = (n: number, extra: object = {}) => ({
+            ...mockTransaction, id: `p${n}`, description: `TV ${n}/3`, amount: 100 as any, installments: 3, currentInstallment: n,
+            parentId: n === 1 ? null : 'p1', status: n < 3 ? 'PAID' : 'PENDING', isCasal: false, ...extra,
+        }) as any
+        const setup = (current: any, rows: any[]) => {
+            mockTransactionRepository.findById.mockResolvedValue(current)
+            mockTransactionRepository.findInstallmentCandidates.mockResolvedValue(rows)
+            mockTransactionRepository.update.mockResolvedValue(current)
+        }
+        const updates = () => mockTransactionRepository.updateEach.mock.calls[0][0]
+
+        it('sem scope, muda só a parcela editada', async () => {
+            setup(parcel(2), [parcel(1), parcel(2), parcel(3)])
+            await sut.update('user-id', 'p2', { categoryId: 'cat-2' })
+            expect(mockTransactionRepository.updateEach).not.toHaveBeenCalled()
+        })
+
+        it('em todas: nome e categoria também nas pagas, valor só nas pendentes, data nunca', async () => {
+            setup(parcel(2), [parcel(1), parcel(2), parcel(3)])
+            await sut.update('user-id', 'p2', { description: 'Televisão 2/3', categoryId: 'cat-2', amount: 120, date: new Date('2026-05-05') }, 'SERIES')
+
+            const [first, third] = updates()
+            expect(first).toEqual({ id: 'p1', data: expect.objectContaining({ description: 'Televisão 1/3', categoryId: 'cat-2', categorizedBy: 'MANUAL' }) })
+            expect(third).toEqual({ id: 'p3', data: expect.objectContaining({ description: 'Televisão 3/3', categoryId: 'cat-2', amount: 120 }) })
+            expect(first.data).not.toHaveProperty('amount')
+            expect(first.data).not.toHaveProperty('date')
+            expect(third.data).not.toHaveProperty('date')
+            expect(mockTransactionRepository.update).toHaveBeenCalledWith('p2', expect.objectContaining({ amount: 120 }))
+        })
+
+        it('o que não mudou nesta não é reescrito nas outras', async () => {
+            setup(parcel(1), [parcel(1), parcel(2), parcel(3)])
+            await sut.update('user-id', 'p1', { description: 'TV 1/3', categoryId: 'cat-1', amount: 100, isCasal: true }, 'SERIES')
+            expect(updates()).toEqual([{ id: 'p2', data: { isCasal: true } }, { id: 'p3', data: { isCasal: true } }])
+        })
+
+        it('se as outras não gravam, esta também não muda', async () => {
+            setup(parcel(1), [parcel(1), parcel(2)])
+            mockTransactionRepository.updateEach.mockRejectedValue(new Error('banco fora'))
+            await expect(sut.update('user-id', 'p1', { categoryId: 'cat-2' }, 'SERIES')).rejects.toThrow('banco fora')
+            expect(mockTransactionRepository.update).not.toHaveBeenCalled()
+        })
+
+        it('categoria de outra conta não chega a nenhuma parcela', async () => {
+            setup(parcel(1), [parcel(1), parcel(2)])
+            mockCategoryRepository.findById.mockResolvedValue({ id: 'cat-b', userId: 'other-user', type: 'EXPENSE' } as any)
+            await expect(sut.update('user-id', 'p1', { categoryId: 'cat-b' }, 'SERIES')).rejects.toThrow()
+            expect(mockTransactionRepository.updateEach).not.toHaveBeenCalled()
+        })
+
+        it('a conta do casal só alcança as parcelas do casal', async () => {
+            const couple = { ...mockPersonalUser, accountType: 'COUPLE' as const, familyId: 'fam' }
+            mockUserRepository.findById.mockResolvedValue(couple)
+            mockFamilyRepository.findFamilyById.mockResolvedValue({ id: 'fam', name: 'Família', createdAt: mockDate, users: [{ ...mockPersonalUser, id: 'ana' }, couple] })
+            const theirs = (n: number, isCasal: boolean) => parcel(n, { userId: 'ana', isCasal })
+            setup(theirs(1, true), [theirs(1, true), theirs(2, true), theirs(3, false)])
+            await sut.update('user-id', 'p1', { categoryId: 'cat-2' }, 'SERIES')
+            expect(mockTransactionRepository.findInstallmentCandidates).toHaveBeenCalledWith('ana', expect.anything())
+            expect(updates().map((u) => u.id)).toEqual(['p2'])
+        })
+
+        it('conta as parcelas para a pergunta; compra à vista não tem', async () => {
+            setup(parcel(2), [parcel(1), parcel(2), parcel(3)])
+            expect(await sut.getInstallments('user-id', 'p2')).toEqual({ current: 2, installments: 3, count: 3, pendingCount: 1 })
+            setup(mockTransaction, [])
+            expect(await sut.getInstallments('user-id', 'tx-1')).toBeNull()
         })
     })
 

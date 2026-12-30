@@ -18,3 +18,8 @@ export const transactionSchema = z.object({
     paymentMethod: z.enum(['CREDIT', 'DEBIT']).optional(),
     isCasal: z.boolean().optional(),
 })
+
+// `scope`: numa compra parcelada, muda só esta (ONE, o padrão) ou todas.
+export const updateTransactionSchema = transactionSchema.partial().extend({
+    scope: z.enum(['ONE', 'SERIES']).optional(),
+})

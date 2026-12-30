@@ -21,6 +21,7 @@ import { selectRule, ruleCoversKey, RuleCandidate } from '../utils/category-rule
 import { normalizedFullText, resolveGenericTerms, stripGenericTerms } from '../utils/generic-terms'
 import { ISettingRepository } from '../types/protocols/setting-repository.protocol'
 import { lookupMerchantCategory, CANONICAL_SYNONYMS, findCategoryByNames } from '../utils/merchant-dictionary'
+import { onePerPurchase } from '../utils/installment-purchase'
 import { rankFrequentCategories } from '../utils/frequent-categories'
 import { defaultNamesForPluggyCategory, normalizePluggyCategory, DEFAULT_PLUGGY_CATEGORIES } from '../utils/pluggy-category-defaults'
 
@@ -39,6 +40,9 @@ const FREQUENT_SCAN_LIMIT = 2000
 
 // Quantas classificações manuais iguais seguidas viram sugestão de regra.
 const RULE_SUGGESTION_STREAK = 2
+// Quantas ler para achar essas: uma compra parcelada tem uma linha por parcela
+// e conta uma vez só.
+const RULE_SUGGESTION_SCAN = 100
 
 function toCandidate(rule: CategoryRule): RuleCandidate & { rule: CategoryRule } {
     return {
@@ -255,10 +259,11 @@ export class CategorizationService implements ICategorizationUseCase {
         if (existing.some((r) => ruleCoversKey(r.merchantKey, merchantKey))) return null
 
         // Inclui a classificação que acabou de ser gravada (já é MANUAL no banco).
-        const last = await this.transactionRepository.findLastManualByMerchantKey(userId, merchantKey, RULE_SUGGESTION_STREAK)
+        const rows = await this.transactionRepository.findLastManualByMerchantKey(userId, merchantKey, RULE_SUGGESTION_SCAN)
+        const last = onePerPurchase(rows).slice(0, RULE_SUGGESTION_STREAK)
         if (last.length < RULE_SUGGESTION_STREAK || last.some((t) => t.categoryId !== categoryId)) return null
 
-        return { merchantKey: ruleKey, categoryId, label }
+        return { merchantKey: ruleKey, categoryId, label, fromInstallments: last.some((t) => t.fromInstallments) }
     }
 
     async ruleConflictFor(

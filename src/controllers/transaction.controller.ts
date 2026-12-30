@@ -2,7 +2,7 @@ import { injectable, inject } from 'tsyringe'
 import { ITransactionUseCase } from '../types/usecases/transaction.usecase'
 import { TOKENS } from '../containers/constants'
 import { Controller, HttpRequest, HttpResponse, ok, created, noContent, serverError } from '../presentation/protocols'
-import { transactionSchema } from '../validators/transaction.validator'
+import { updateTransactionSchema, transactionSchema } from '../validators/transaction.validator'
 import { ValidationException } from '../types/validation-exception'
 
 @injectable()
@@ -74,18 +74,36 @@ export class UpdateTransactionController implements Controller {
 
     async handle(request: HttpRequest): Promise<HttpResponse> {
         try {
-            const parsed = transactionSchema.partial().safeParse(request.body)
+            const parsed = updateTransactionSchema.safeParse(request.body)
             if (!parsed.success) throw new ValidationException(parsed.error.issues)
 
+            const { scope, ...fields } = parsed.data
             const data = {
-                ...parsed.data,
-                date: parsed.data.date ? new Date(parsed.data.date) : undefined
+                ...fields,
+                date: fields.date ? new Date(fields.date) : undefined
             }
 
-            const result = await this.transactionService.update(request.userId!, request.id, data)
+            const result = await this.transactionService.update(request.userId!, request.id, data, scope ?? 'ONE')
             return ok(result)
         } catch (error: any) {
             if (error instanceof ValidationException) throw error
+            if (error.statusCode) return { statusCode: error.statusCode, body: { message: error.message } }
+            return serverError(error)
+        }
+    }
+}
+
+@injectable()
+export class GetInstallmentsController implements Controller {
+    constructor(
+        @inject(TOKENS.TransactionService)
+        private transactionService: ITransactionUseCase
+    ) { }
+
+    async handle(request: HttpRequest): Promise<HttpResponse> {
+        try {
+            return ok({ installments: await this.transactionService.getInstallments(request.userId!, request.id) })
+        } catch (error: any) {
             if (error.statusCode) return { statusCode: error.statusCode, body: { message: error.message } }
             return serverError(error)
         }

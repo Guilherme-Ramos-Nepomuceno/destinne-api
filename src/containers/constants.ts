@@ -107,6 +107,7 @@ export const TOKENS = {
     MarkAsPaidController: 'MarkAsPaidController',
     CancelTransactionController: 'CancelTransactionController',
     CancelRecurrenceController: 'CancelRecurrenceController',
+    GetInstallmentsController: 'GetInstallmentsController',
     PayFullInvoiceController: 'PayFullInvoiceController',
     PayPartialInvoiceController: 'PayPartialInvoiceController',
     GetPendingController: 'GetPendingController',

@@ -1,7 +1,14 @@
 import { injectable } from 'tsyringe'
+import { SERIES_AMOUNT_TOLERANCE } from '../utils/card-installments'
 import { prisma } from '../config/prisma'
 import { Prisma, CategorizedBy } from '@prisma/client'
 import { ITransactionRepository, TransactionFilters, PendingBillForMatching, PendingWithInvoice, BankPaymentCandidate } from '../types/protocols/transaction-repository.protocol'
+
+// Campos que dizem de qual compra parcelada a linha é (installment-purchase.ts).
+const PURCHASE_SELECT = {
+    id: true, parentId: true, externalId: true, installments: true, currentInstallment: true,
+    description: true, originalDescription: true, amount: true,
+} as const
 
 @injectable()
 export class TransactionRepository implements ITransactionRepository {
@@ -147,6 +154,32 @@ export class TransactionRepository implements ITransactionRepository {
             where: { userId, cardId: fromCardId },
             data: { cardId: toCardId },
         })
+    }
+
+    async findInstallmentCandidates(userId: string, of: { rootId: string; cardId: string | null; type: 'INCOME' | 'EXPENSE'; amount: number }) {
+        const rows = await prisma.transaction.findMany({
+            where: {
+                userId,
+                type: of.type,
+                status: { not: 'CANCELLED' },
+                OR: [
+                    { id: of.rootId },
+                    { parentId: of.rootId },
+                    {
+                        cardId: of.cardId,
+                        parentId: null,
+                        externalId: { not: null },
+                        amount: { gte: of.amount - SERIES_AMOUNT_TOLERANCE, lte: of.amount + SERIES_AMOUNT_TOLERANCE },
+                    },
+                ],
+            },
+            select: { ...PURCHASE_SELECT, status: true, isCasal: true },
+        })
+        return rows.map((r) => ({ ...r, amount: Number(r.amount) }))
+    }
+
+    async updateEach(updates: Array<{ id: string; data: Prisma.TransactionUncheckedUpdateInput }>) {
+        await prisma.$transaction(updates.map(({ id, data }) => prisma.transaction.update({ where: { id }, data })))
     }
 
     async cancelSeriesFrom(userId: string, headId: string, fromDate: Date) {
@@ -329,19 +362,19 @@ export class TransactionRepository implements ITransactionRepository {
     async findLastManualByMerchantKey(userId: string, merchantKey: string, limit: number) {
         return prisma.transaction.findMany({
             where: { userId, merchantKey, categorizedBy: 'MANUAL', categoryId: { not: null } },
-            select: { id: true, categoryId: true, description: true },
+            select: { ...PURCHASE_SELECT, categoryId: true },
             orderBy: [{ categorizedAt: 'desc' }, { updatedAt: 'desc' }],
             take: limit,
-        })
+        }).then((rows) => rows.map((r) => ({ ...r, amount: Number(r.amount) })))
     }
 
     async findManualCategorizedWithMerchant(userId: string, limit: number) {
         return prisma.transaction.findMany({
             where: { userId, categorizedBy: 'MANUAL', categoryId: { not: null }, merchantKey: { not: null }, status: { not: 'CANCELLED' } },
-            select: { merchantKey: true, categoryId: true, description: true },
+            select: { ...PURCHASE_SELECT, merchantKey: true, categoryId: true },
             orderBy: [{ categorizedAt: 'desc' }, { date: 'desc' }],
             take: limit,
-        })
+        }).then((rows) => rows.map((r) => ({ ...r, amount: Number(r.amount) })))
     }
 
     async setCategoryForUser(userId: string, ids: string[], categoryId: string, categorizedBy: CategorizedBy) {

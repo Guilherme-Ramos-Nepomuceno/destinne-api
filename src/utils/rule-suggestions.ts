@@ -7,6 +7,9 @@ export interface ManualCategorization {
     merchantKey: string
     categoryId: string
     description: string
+    // Veio de compra parcelada. Cada compra conta uma vez só, não uma por
+    // parcela (ver onePerPurchase em installment-purchase.ts).
+    fromInstallments?: boolean
 }
 
 export interface RuleSuggestionCandidate {
@@ -14,6 +17,9 @@ export interface RuleSuggestionCandidate {
     categoryId: string
     label: string // descrição mais recente, para mostrar
     count: number // quantas vezes foi classificado nessa categoria
+    // Alguma das recentes é compra parcelada: a tela pergunta se é compra ou
+    // assinatura antes de criar a regra.
+    fromInstallments: boolean
 }
 
 // Mínimo de classificações iguais e quantas das mais recentes precisam bater.
@@ -43,7 +49,7 @@ export function buildRuleSuggestions(
         if (!options.validCategoryIds.has(categoryId)) continue
         const count = list.filter((r) => r.categoryId === categoryId).length
         if (count < SUGGESTION_MIN_COUNT) continue
-        result.push({ merchantKey, categoryId, label: recent[0].description, count })
+        result.push({ merchantKey, categoryId, label: recent[0].description, count, fromInstallments: recent.some((r) => !!r.fromInstallments) })
     }
 
     return result

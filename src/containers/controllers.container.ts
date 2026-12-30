@@ -7,7 +7,7 @@ import { ExportDataController } from '../controllers/data-export.controller'
 import { StartDemoController } from '../controllers/demo.controller'
 import { ListCardsController, GetCardController, CreateCardController, UpdateCardController, DeleteCardController, MergeCardController } from '../controllers/card.controller'
 import { ListCategoriesController, GetCategoryController, CreateCategoryController, UpdateCategoryController, DeleteCategoryController } from '../controllers/category.controller'
-import { ListTransactionsController, GetTransactionController, CreateTransactionController, UpdateTransactionController, DeleteTransactionController, DeleteAllTransactionsController, MarkAsPaidController, CancelTransactionController, CancelRecurrenceController, PayFullInvoiceController, PayPartialInvoiceController, GetPendingController, TransferController, TransferToFamilyMemberController, CreateTransactionForFamilyMemberController } from '../controllers/transaction.controller'
+import { ListTransactionsController, GetTransactionController, CreateTransactionController, UpdateTransactionController, DeleteTransactionController, DeleteAllTransactionsController, MarkAsPaidController, CancelTransactionController, CancelRecurrenceController, GetInstallmentsController, PayFullInvoiceController, PayPartialInvoiceController, GetPendingController, TransferController, TransferToFamilyMemberController, CreateTransactionForFamilyMemberController } from '../controllers/transaction.controller'
 import { PreviewImportController, ConfirmImportController } from '../controllers/transaction-import.controller'
 import { GetInboxController, GetInboxCountController, CategorizeTransactionsController } from '../controllers/inbox.controller'
 import { ListPendingPaymentMatchesController, SettlePendingWithPaymentController, DismissPendingPaymentMatchController } from '../controllers/pending-payment-match.controller'
@@ -147,6 +147,7 @@ container.register(TOKENS.DeleteAllTransactionsController, { useClass: DeleteAll
 container.register(TOKENS.MarkAsPaidController, { useClass: MarkAsPaidController })
 container.register(TOKENS.CancelTransactionController, { useClass: CancelTransactionController })
 container.register(TOKENS.CancelRecurrenceController, { useClass: CancelRecurrenceController })
+container.register(TOKENS.GetInstallmentsController, { useClass: GetInstallmentsController })
 container.register(TOKENS.PayFullInvoiceController, { useClass: PayFullInvoiceController })
 container.register(TOKENS.PayPartialInvoiceController, { useClass: PayPartialInvoiceController })
 container.register(TOKENS.GetPendingController, { useClass: GetPendingController })

@@ -261,7 +261,7 @@ describe('Transaction Controllers', () => {
             const response = await sut.handle(request)
 
             expect(response.statusCode).toBe(200)
-            expect(mockTransactionService.update).toHaveBeenCalledWith('user-id', 'txn-id', request.body)
+            expect(mockTransactionService.update).toHaveBeenCalledWith('user-id', 'txn-id', request.body, 'ONE')
         })
 
         it('should return 200 on success resolving date properly', async () => {
@@ -276,7 +276,13 @@ describe('Transaction Controllers', () => {
             const response = await sut.handle(request)
 
             expect(response.statusCode).toBe(200)
-            expect(mockTransactionService.update).toHaveBeenCalledWith('user-id', 'txn-id', { date: new Date(dateStr) })
+            expect(mockTransactionService.update).toHaveBeenCalledWith('user-id', 'txn-id', { date: new Date(dateStr) }, 'ONE')
+        })
+
+        it('manda o scope à parte, sem misturar com os campos', async () => {
+            mockTransactionService.update.mockResolvedValueOnce(mockTransaction)
+            await sut.handle({ userId: 'user-id', id: 'txn-id', body: { amount: 200, scope: 'SERIES' } })
+            expect(mockTransactionService.update).toHaveBeenCalledWith('user-id', 'txn-id', { amount: 200 }, 'SERIES')
         })
 
         it('should throw ValidationException on invalid body', async () => {

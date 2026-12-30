@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupInstallmentPurchases, onePerPurchase, PurchaseRow } from '../installment-purchase'
+import { groupInstallmentPurchases, onePerPurchase, purchaseOf, PurchaseRow, renumberDescription } from '../installment-purchase'
 
 const row = (id: string, description: string, amount: number, extra: Partial<PurchaseRow> = {}): PurchaseRow => ({ id, description, amount, ...extra })
 
@@ -48,5 +48,32 @@ describe('parcelas da mesma compra', () => {
             row('x', 'Padaria', 10),
         ]
         expect(onePerPurchase(rows).map((r) => [r.id, r.fromInstallments])).toEqual([['p2', true], ['x', false]])
+    })
+})
+
+describe('purchaseOf', () => {
+    const bank = (id: string, n: number, amount = 160.97, base = 'LOJA X') => ({ id, externalId: id, description: `${base} PARC 0${n}/03`, amount })
+
+    it('junta as do banco pela loja, total e valor, com folga de centavos', () => {
+        const rows = purchaseOf(bank('b', 2, 160.96), [bank('a', 1), bank('b', 2, 160.96), bank('c', 3), bank('d', 3, 90), bank('e', 1, 160.97, 'LOJA Y')])
+        expect(rows?.map((r) => r.id)).toEqual(['b', 'a', 'c'])
+    })
+
+    it('número repetido são duas compras iguais: não junta', () => {
+        expect(purchaseOf(bank('a', 1), [bank('a', 1), bank('b', 2), bank('c', 2)])).toBeNull()
+    })
+
+    it('sozinha ou à vista não tem série', () => {
+        expect(purchaseOf(bank('a', 1), [])).toBeNull()
+        expect(purchaseOf({ id: 'x', description: 'Padaria', amount: 10 }, [bank('a', 1)])).toBeNull()
+    })
+})
+
+describe('renumberDescription', () => {
+    it('troca só o número da parcela, mantendo os zeros', () => {
+        expect(renumberDescription('TV PARC 03/12', { current: 3, total: 12 }, 4)).toBe('TV PARC 04/12')
+        expect(renumberDescription('TV (3/12)', { current: 3, total: 12 }, 11)).toBe('TV (11/12)')
+        expect(renumberDescription('Quarto 13/12', { current: 3, total: 12 }, 4)).toBe('Quarto 13/12')
+        expect(renumberDescription('Televisão', { current: 3, total: 12 }, 4)).toBe('Televisão')
     })
 })

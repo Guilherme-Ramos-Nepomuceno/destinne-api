@@ -1,6 +1,6 @@
 import { injectable, inject } from 'tsyringe'
-import { ITransactionRepository, TransactionWithDetails } from '../types/protocols/transaction-repository.protocol'
-import { ITransactionUseCase, CreateTransactionDTO, TransactionFiltersDTO, TransferToFamilyMemberDTO, CreateTransactionForFamilyMemberDTO } from '../types/usecases/transaction.usecase'
+import { ITransactionRepository, SeriesRow, TransactionWithDetails } from '../types/protocols/transaction-repository.protocol'
+import { ITransactionUseCase, CreateTransactionDTO, TransactionFiltersDTO, TransferToFamilyMemberDTO, CreateTransactionForFamilyMemberDTO, InstallmentsDTO, UpdateScope } from '../types/usecases/transaction.usecase'
 import { IUserRepository } from '../types/protocols/user-repository.protocol'
 import { IFamilyRepository } from '../types/protocols/family-repository.protocol'
 import { ICardRepository } from '../types/protocols/card-repository.protocol'
@@ -12,6 +12,7 @@ import { ICategorizationUseCase, RuleSuggestion, RuleConflict } from '../types/u
 import { TOKENS } from '../containers/constants'
 import { IRefundUseCase } from './refund.service'
 import { isInvoicePurchase, purchaseInvoiceMonth } from '../utils/invoice-purchases'
+import { installmentNumber, purchaseOf, renumberDescription } from '../utils/installment-purchase'
 import { AppError } from '../errors/AppError'
 import { normalizeMerchantKey } from '../utils/merchant-key'
 import { CategorizedBy, Transaction } from '@prisma/client'
@@ -197,15 +198,85 @@ export class TransactionService implements ITransactionUseCase {
         throw new AppError('Transação não encontrada', 404)
     }
 
+    // As parcelas da mesma compra, com esta junto. A conta do casal só alcança
+    // as marcadas "do casal" do parceiro, como em findById.
+    private async findPurchase(userId: string, t: TransactionWithDetails): Promise<SeriesRow[] | null> {
+        const current: SeriesRow = { ...t, amount: Number(t.amount) }
+        const candidates = await this.transactionRepository.findInstallmentCandidates(t.userId, {
+            rootId: t.parentId ?? t.id,
+            cardId: t.cardId,
+            type: t.type,
+            amount: current.amount,
+        })
+        return purchaseOf(current, t.userId === userId ? candidates : candidates.filter((c) => c.isCasal))
+    }
+
+    async getInstallments(userId: string, id: string): Promise<InstallmentsDTO | null> {
+        const transaction = await this.findById(userId, id)
+        const purchase = await this.findPurchase(userId, transaction)
+        if (!purchase) return null
+        const number = installmentNumber(purchase[0])
+        return {
+            current: number?.current ?? null,
+            installments: number?.total ?? null,
+            count: purchase.length,
+            pendingCount: purchase.filter((p) => p.status === 'PENDING').length,
+        }
+    }
+
     async update(
         userId: string,
         id: string,
         data: Partial<CreateTransactionDTO>,
+        scope: UpdateScope = 'ONE',
     ): Promise<TransactionWithDetails & { ruleSuggestion?: RuleSuggestion; ruleConflict?: RuleConflict }> {
         const current = await this.findById(userId, id)
         await this.assertOwnedRefs([userId, current.userId], data)
         await this.assertRefundTarget(userId, data.refundCategoryId)
 
+        // As outras primeiro: se falhar, esta segue com o valor antigo e salvar
+        // de novo ainda enxerga o que mudou.
+        const purchase = scope === 'SERIES' ? await this.findPurchase(userId, current) : null
+        if (purchase) await this.updateSiblings(current, purchase.slice(1), data)
+        return this.updateOne(userId, current, data)
+    }
+
+    // Só o que mudou nesta parcela vai para as outras: o que a pessoa já tinha
+    // ajustado em cada uma continua como está.
+    private async updateSiblings(current: TransactionWithDetails, siblings: SeriesRow[], data: Partial<CreateTransactionDTO>): Promise<void> {
+        const from = installmentNumber({ ...current, amount: Number(current.amount) })
+        const description = data.description !== undefined && data.description !== current.description ? data.description : null
+        const amount = data.amount !== undefined && data.amount !== Number(current.amount) ? data.amount : null
+        const shared = {
+            ...(data.categoryId !== undefined && data.categoryId !== current.categoryId && {
+                categoryId: data.categoryId,
+                categorizedBy: data.categoryId ? ('MANUAL' as const) : null,
+                categorizedAt: data.categoryId ? new Date() : null,
+            }),
+            ...(data.isCasal !== undefined && data.isCasal !== current.isCasal && { isCasal: data.isCasal }),
+        }
+
+        const updates = siblings.map((s) => {
+            const to = installmentNumber(s)?.current
+            const name = description === null ? null : from && to ? renumberDescription(description, from, to) : description
+            return {
+                id: s.id,
+                data: {
+                    ...shared,
+                    ...(name !== null && { description: name, ...(!s.originalDescription && { merchantKey: normalizeMerchantKey(name) }) }),
+                    ...(amount !== null && s.status === 'PENDING' && { amount }),
+                },
+            }
+        })
+        await this.transactionRepository.updateEach(updates.filter((u) => Object.keys(u.data).length > 0))
+    }
+
+    private async updateOne(
+        userId: string,
+        current: TransactionWithDetails,
+        data: Partial<CreateTransactionDTO>,
+    ): Promise<TransactionWithDetails & { ruleSuggestion?: RuleSuggestion; ruleConflict?: RuleConflict }> {
+        const id = current.id
         // Só recalcula a fatura se a data, o cartão ou o lado crédito/débito
         // mudaram — senão preserva o que já estava (inclusive um "mover para
         // fatura seguinte/anterior" manual).

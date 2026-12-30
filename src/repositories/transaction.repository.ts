@@ -1,4 +1,5 @@
 import { injectable } from 'tsyringe'
+import { SERIES_AMOUNT_TOLERANCE } from '../utils/card-installments'
 import { prisma } from '../config/prisma'
 import { Prisma, CategorizedBy } from '@prisma/client'
 import { ITransactionRepository, TransactionFilters, PendingBillForMatching, PendingWithInvoice, BankPaymentCandidate } from '../types/protocols/transaction-repository.protocol'
@@ -153,6 +154,32 @@ export class TransactionRepository implements ITransactionRepository {
             where: { userId, cardId: fromCardId },
             data: { cardId: toCardId },
         })
+    }
+
+    async findInstallmentCandidates(userId: string, of: { rootId: string; cardId: string | null; type: 'INCOME' | 'EXPENSE'; amount: number }) {
+        const rows = await prisma.transaction.findMany({
+            where: {
+                userId,
+                type: of.type,
+                status: { not: 'CANCELLED' },
+                OR: [
+                    { id: of.rootId },
+                    { parentId: of.rootId },
+                    {
+                        cardId: of.cardId,
+                        parentId: null,
+                        externalId: { not: null },
+                        amount: { gte: of.amount - SERIES_AMOUNT_TOLERANCE, lte: of.amount + SERIES_AMOUNT_TOLERANCE },
+                    },
+                ],
+            },
+            select: { ...PURCHASE_SELECT, status: true, isCasal: true },
+        })
+        return rows.map((r) => ({ ...r, amount: Number(r.amount) }))
+    }
+
+    async updateEach(updates: Array<{ id: string; data: Prisma.TransactionUncheckedUpdateInput }>) {
+        await prisma.$transaction(updates.map(({ id, data }) => prisma.transaction.update({ where: { id }, data })))
     }
 
     async cancelSeriesFrom(userId: string, headId: string, fromDate: Date) {

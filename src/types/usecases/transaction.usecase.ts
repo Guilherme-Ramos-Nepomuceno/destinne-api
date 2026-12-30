@@ -61,13 +61,27 @@ export interface CreateTransactionForFamilyMemberDTO {
     description?: string
 }
 
+export type UpdateScope = 'ONE' | 'SERIES'
+
+export interface InstallmentsDTO {
+    current: number | null
+    // De quantas vezes é a compra; o banco pode ainda não ter mandado todas.
+    installments: number | null
+    count: number
+    pendingCount: number
+}
+
 export interface ITransactionUseCase {
     create(userId: string, data: CreateTransactionDTO): Promise<TransactionWithDetails>
     findAll(userId: string, filters: TransactionFiltersDTO): Promise<TransactionWithDetails[] | Transaction[]>
     findById(userId: string, id: string): Promise<TransactionWithDetails>
     // Trocou a categoria na mão: pode vir `ruleSuggestion` (vira regra?) ou
     // `ruleConflict` (o lançamento estava numa regra — atualiza a regra?).
-    update(userId: string, id: string, data: Partial<CreateTransactionDTO>): Promise<TransactionWithDetails & { ruleSuggestion?: RuleSuggestion; ruleConflict?: RuleConflict }>
+    // `scope` SERIES: nome, categoria e "do casal" que mudaram vão para todas as
+    // parcelas da compra; o valor, só para as pendentes; a data, nunca.
+    update(userId: string, id: string, data: Partial<CreateTransactionDTO>, scope?: UpdateScope): Promise<TransactionWithDetails & { ruleSuggestion?: RuleSuggestion; ruleConflict?: RuleConflict }>
+    // Parcelas da mesma compra que estão no app. null = não é parcela.
+    getInstallments(userId: string, id: string): Promise<InstallmentsDTO | null>
     delete(userId: string, id: string): Promise<any>
     deleteAll(userId: string): Promise<{ deletedCount: number }>
     markAsPaid(userId: string, transactionId: string, cardId?: string, confirmDate?: string, paidByUserId?: string): Promise<TransactionWithDetails>

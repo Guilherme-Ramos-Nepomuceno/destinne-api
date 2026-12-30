@@ -67,6 +67,8 @@ describe('CardService', () => {
             update: vi.fn(),
             updateMany: vi.fn(),
             cancelSeriesFrom: vi.fn(),
+            findInstallmentCandidates: vi.fn(),
+            updateEach: vi.fn(),
             reassignCard: vi.fn(),
             delete: vi.fn(),
             deleteAllByUserId: vi.fn(),

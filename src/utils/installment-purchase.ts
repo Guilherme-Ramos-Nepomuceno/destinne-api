@@ -81,3 +81,33 @@ export function onePerPurchase<T extends PurchaseRow>(rows: T[]): Array<T & { fr
     }
     return result
 }
+
+// Número da parcela na linha: pelos campos ou pelo texto do banco.
+export function installmentNumber(row: PurchaseRow): { current: number; total: number } | null {
+    if (row.installments && row.installments > 1 && row.currentInstallment) return { current: row.currentInstallment, total: row.installments }
+    const mark = installmentMark(row)
+    return mark?.current ? { current: mark.current, total: mark.total } : null
+}
+
+// As linhas da mesma compra de `current`, com ela junto. null quando não é
+// parcela, está sozinha, ou quando o mesmo número aparece duas vezes: são duas
+// compras iguais que o texto do banco não separa, e editar juntas seria chute.
+export function purchaseOf<T extends PurchaseRow>(current: T, candidates: T[]): T[] | null {
+    // Ela primeiro: a folga de centavos vale em volta do valor dela.
+    const rows = [current, ...candidates.filter((c) => c.id !== current.id)]
+    const purchases = groupInstallmentPurchases(rows)
+    const key = purchases.get(current.id)
+    if (!key) return null
+    const same = rows.filter((r) => purchases.get(r.id) === key)
+    if (same.length < 2) return null
+    const linked = same.some((r) => r.parentId)
+    const numbers = same.map((r) => installmentNumber(r)?.current)
+    if (!linked && new Set(numbers).size !== numbers.length) return null
+    return same
+}
+
+// Nome novo com o número da parcela dentro ("TV 03/12"): cada uma fica com o seu.
+export function renumberDescription(description: string, from: { current: number; total: number }, to: number): string {
+    const pattern = new RegExp(`(^|\\D)(0?${from.current})(\\s*(?:/|de)\\s*0?${from.total})(?!\\d)`, 'i')
+    return description.replace(pattern, (_, before: string, number: string, rest: string) => `${before}${String(to).padStart(number.length, '0')}${rest}`)
+}

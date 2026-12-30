@@ -6,6 +6,7 @@ import { ICategoryRuleRepository } from '../types/protocols/category-rule-reposi
 import { ICategoryRepository } from '../types/protocols/category-repository.protocol'
 import { ITransactionRepository } from '../types/protocols/transaction-repository.protocol'
 import { ISettingRepository } from '../types/protocols/setting-repository.protocol'
+import { onePerPurchase } from '../utils/installment-purchase'
 import { buildRuleSuggestions } from '../utils/rule-suggestions'
 import { ICategoryRuleUseCase, CategoryRuleDTO, CreateCategoryRuleDTO, UpdateCategoryRuleDTO, RuleSuggestionDTO, GenericTermsDTO } from '../types/usecases/category-rule.usecase'
 import { normalizeMerchantKey } from '../utils/merchant-key'
@@ -58,9 +59,9 @@ export class CategoryRuleService implements ICategoryRuleUseCase {
         const terms = resolveGenericTerms(setting?.genericTerms)
         // A sugestão é pelo nome sem termos genéricos ("pix recebido jp almeida"
         // e "ted jp almeida" viram "jp almeida"); só termo genérico não vira regra.
-        const named = rows
+        const named = onePerPurchase(rows)
             .map((r) => ({ ...r, merchantKey: stripGenericTerms(r.merchantKey, terms) }))
-            .filter((r): r is { merchantKey: string; categoryId: string; description: string } => !!r.merchantKey && !!r.categoryId)
+            .filter((r): r is typeof r & { merchantKey: string; categoryId: string } => !!r.merchantKey && !!r.categoryId)
         return buildRuleSuggestions(
             named,
             {

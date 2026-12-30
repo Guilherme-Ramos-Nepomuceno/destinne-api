@@ -19,8 +19,8 @@ describe('buildRuleSuggestions', () => {
             row('cinema', 'lazer'), // só uma vez
         ]
         expect(buildRuleSuggestions(rows, opts())).toEqual([
-            { merchantKey: 'uber', categoryId: 'transporte', label: 'Uber *Trip', count: 3 },
-            { merchantKey: 'padaria', categoryId: 'mercado', label: 'padaria', count: 2 },
+            { merchantKey: 'uber', categoryId: 'transporte', label: 'Uber *Trip', count: 3, fromInstallments: false },
+            { merchantKey: 'padaria', categoryId: 'mercado', label: 'padaria', count: 2, fromInstallments: false },
         ])
     })
 
@@ -34,6 +34,11 @@ describe('buildRuleSuggestions', () => {
             row('ifood', 'mercado'),
         ]
         expect(buildRuleSuggestions(rows, opts({ ruleKeys: ['uber'], dismissedKeys: ['padaria'] }))).toEqual([])
+    })
+
+    it('avisa quando alguma das recentes é compra parcelada', () => {
+        const rows = [row('amazon', 'lazer'), { ...row('amazon', 'lazer'), fromInstallments: true }]
+        expect(buildRuleSuggestions(rows, opts())[0].fromInstallments).toBe(true)
     })
 
     it('ignora categoria que não existe mais', () => {

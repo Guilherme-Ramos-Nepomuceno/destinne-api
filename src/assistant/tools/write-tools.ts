@@ -204,6 +204,7 @@ export function buildWriteTools(s: WriteToolServices): WriteTool[] {
             return {
                 classificados: result.updated,
                 ...(category ? { regra_sugerida: `sempre colocar "${suggestion.label}" em ${category.name}` } : {}),
+                ...(category && suggestion.fromInstallments ? { antes_da_regra: 'veio de compra parcelada: pergunte se é assinatura; se for só uma compra, não crie a regra' } : {}),
             }
         },
     }

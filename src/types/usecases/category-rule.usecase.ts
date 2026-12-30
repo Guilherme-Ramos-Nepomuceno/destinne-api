@@ -28,6 +28,7 @@ export interface RuleSuggestionDTO {
     categoryId: string
     label: string
     count: number
+    fromInstallments: boolean
 }
 
 export interface GenericTermsDTO {

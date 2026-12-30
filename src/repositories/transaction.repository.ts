@@ -3,6 +3,12 @@ import { prisma } from '../config/prisma'
 import { Prisma, CategorizedBy } from '@prisma/client'
 import { ITransactionRepository, TransactionFilters, PendingBillForMatching, PendingWithInvoice, BankPaymentCandidate } from '../types/protocols/transaction-repository.protocol'
 
+// Campos que dizem de qual compra parcelada a linha é (installment-purchase.ts).
+const PURCHASE_SELECT = {
+    id: true, parentId: true, externalId: true, installments: true, currentInstallment: true,
+    description: true, originalDescription: true, amount: true,
+} as const
+
 @injectable()
 export class TransactionRepository implements ITransactionRepository {
     async create(data: Prisma.TransactionUncheckedCreateInput) {
@@ -329,19 +335,19 @@ export class TransactionRepository implements ITransactionRepository {
     async findLastManualByMerchantKey(userId: string, merchantKey: string, limit: number) {
         return prisma.transaction.findMany({
             where: { userId, merchantKey, categorizedBy: 'MANUAL', categoryId: { not: null } },
-            select: { id: true, categoryId: true, description: true },
+            select: { ...PURCHASE_SELECT, categoryId: true },
             orderBy: [{ categorizedAt: 'desc' }, { updatedAt: 'desc' }],
             take: limit,
-        })
+        }).then((rows) => rows.map((r) => ({ ...r, amount: Number(r.amount) })))
     }
 
     async findManualCategorizedWithMerchant(userId: string, limit: number) {
         return prisma.transaction.findMany({
             where: { userId, categorizedBy: 'MANUAL', categoryId: { not: null }, merchantKey: { not: null }, status: { not: 'CANCELLED' } },
-            select: { merchantKey: true, categoryId: true, description: true },
+            select: { ...PURCHASE_SELECT, merchantKey: true, categoryId: true },
             orderBy: [{ categorizedAt: 'desc' }, { date: 'desc' }],
             take: limit,
-        })
+        }).then((rows) => rows.map((r) => ({ ...r, amount: Number(r.amount) })))
     }
 
     async setCategoryForUser(userId: string, ids: string[], categoryId: string, categorizedBy: CategorizedBy) {

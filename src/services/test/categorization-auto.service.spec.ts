@@ -180,13 +180,21 @@ describe('CategorizationService — fontes da Fase 4', () => {
     describe('aprendizado', () => {
         it('2 últimas manuais na mesma categoria e sem regra → sugestão', async () => {
             txRepo.findLastManualByMerchantKey.mockResolvedValueOnce([{ categoryId: 'mercado' }, { categoryId: 'mercado' }])
-            expect(await sut.ruleSuggestionFor('user-id', 'carrefour', 'mercado', 'Carrefour')).toEqual({ merchantKey: 'carrefour', categoryId: 'mercado', label: 'Carrefour' })
-            expect(txRepo.findLastManualByMerchantKey).toHaveBeenCalledWith('user-id', 'carrefour', 2)
+            expect(await sut.ruleSuggestionFor('user-id', 'carrefour', 'mercado', 'Carrefour')).toEqual({ merchantKey: 'carrefour', categoryId: 'mercado', label: 'Carrefour', fromInstallments: false })
+            expect(txRepo.findLastManualByMerchantKey).toHaveBeenCalledWith('user-id', 'carrefour', 100)
+        })
+
+        it('compra parcelada conta uma vez: uma só não sugere, duas sugerem com o aviso', async () => {
+            const parcels = (head: string) => [3, 2].map((n) => ({ id: `${head}-${n}`, parentId: head, installments: 3, description: 'TV', amount: 10, categoryId: 'compras' }))
+            txRepo.findLastManualByMerchantKey.mockResolvedValueOnce(parcels('a'))
+            expect(await sut.ruleSuggestionFor('user-id', 'loja', 'compras', 'Loja')).toBeNull()
+            txRepo.findLastManualByMerchantKey.mockResolvedValueOnce([...parcels('a'), ...parcels('b')])
+            expect(await sut.ruleSuggestionFor('user-id', 'loja', 'compras', 'Loja')).toMatchObject({ merchantKey: 'loja', fromInstallments: true })
         })
 
         it('propõe só o nome, sem termos genéricos; só termo genérico não vira sugestão', async () => {
             txRepo.findLastManualByMerchantKey.mockResolvedValueOnce([{ categoryId: 'sal' }, { categoryId: 'sal' }])
-            expect(await sut.ruleSuggestionFor('user-id', 'pix recebido jp almeida', 'sal', 'JP')).toEqual({ merchantKey: 'jp almeida', categoryId: 'sal', label: 'JP' })
+            expect(await sut.ruleSuggestionFor('user-id', 'pix recebido jp almeida', 'sal', 'JP')).toEqual({ merchantKey: 'jp almeida', categoryId: 'sal', label: 'JP', fromInstallments: false })
             expect(await sut.ruleSuggestionFor('user-id', 'pix recebido', 'sal', 'x')).toBeNull()
         })
 

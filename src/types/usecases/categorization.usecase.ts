@@ -34,6 +34,8 @@ export interface RuleSuggestion {
     categoryId: string
     // Como mostrar o comerciante na pergunta ("Sempre colocar <label> em <categoria>?").
     label: string
+    // Veio de compra parcelada: a tela pergunta antes se é compra ou assinatura.
+    fromInstallments: boolean
 }
 
 export interface RuleConflict {
